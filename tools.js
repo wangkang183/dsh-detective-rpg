@@ -5,22 +5,6 @@
  * in chat continues the interrogation the panel shows. Every tool needs a live
  * Agent, because the character and reviewer subagents are started under it.
  */
-import { text } from './state.js';
-
-const TOOL_NAMES = [
-  'detective_start',
-  'detective_saves',
-  'detective_search',
-  'detective_status',
-  'detective_talk',
-  'detective_inspect',
-  'detective_accuse',
-];
-
-function oneLine(value, limit) {
-  return String(value === null || value === undefined ? '' : value).replace(/\s+/g, ' ').trim().slice(0, limit || 160);
-}
-
 function parameters(properties, required) {
   return {
     type: 'object',
@@ -43,24 +27,6 @@ function sessionOf(exec) {
   const agent = exec && exec.agent;
   if (!agent || !agent.id) throw new Error('这个工具需要在有会话的 agent 中调用。');
   return { sessionId: agent.id, agent };
-}
-
-function formatAudit(result) {
-  const lines = [];
-  const gate = result.gate || {};
-  lines.push(`提问审核：${gate.verdict || 'answer'}${gate.reason ? `（${oneLine(gate.reason, 60)}）` : ''}`);
-  const attempts = Array.isArray(result.attempts) ? result.attempts : [];
-  for (const attempt of attempts) {
-    if (attempt.verdict === 'approve') {
-      lines.push(`回答审核：第 ${attempt.round} 轮通过`);
-    } else {
-      const issue = attempt.issues && attempt.issues.length ? oneLine(attempt.issues[0], 80) : '需要重写';
-      lines.push(`回答审核：第 ${attempt.round} 轮驳回 — ${issue}`);
-    }
-  }
-  if (result.fallbackUsed) lines.push('结果：没有一版通过审核，角色只给了一句回避。');
-  if (result.degraded) lines.push('注意：审核员这次不可用，回答未经过完整审核。');
-  return lines.join('\n');
 }
 
 export function createTools(service) {
@@ -182,5 +148,3 @@ export function createTools(service) {
     },
   ];
 }
-
-export { TOOL_NAMES, text };

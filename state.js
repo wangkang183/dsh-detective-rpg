@@ -7,7 +7,7 @@
  * same interrogation. A failed write keeps the in-memory copy usable: losing
  * history is better than breaking a running game.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -19,6 +19,7 @@ const MAX_TALK_TURNS = 24;
 const MAX_AUDIT_ROWS = 40;
 
 let cache = null;
+let cacheStamp = null;
 
 function empty() {
   return { version: VERSION, games: {} };
@@ -32,8 +33,32 @@ function warn(error) {
   }
 }
 
+/** mtime:size of the file, so another process's write is noticed. */
+function fileStamp() {
+  try {
+    const info = statSync(FILE);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch (ignored) {
+    return 'missing';
+  }
+}
+
+/** Move a broken file aside instead of letting the next write overwrite it. */
+function quarantine(reason) {
+  try {
+    const backup = `${FILE}.corrupt-${Date.now()}`;
+    renameSync(FILE, backup);
+    warn(`${reason}; the file was moved to ${backup}`);
+  } catch (ignored) {
+    /* the caller falls back to an empty store */
+  }
+}
+
 function load() {
-  if (cache) return cache;
+  const stamp = fileStamp();
+  if (cache && stamp === cacheStamp) return cache;
+  cache = null;
+  cacheStamp = stamp;
   try {
     const raw = readFileSync(FILE, 'utf8');
     const parsed = JSON.parse(raw);
@@ -41,10 +66,19 @@ function load() {
       cache = { version: VERSION, games: parsed.games };
       return cache;
     }
+    quarantine('games.json has no games table');
   } catch (error) {
-    if (error && error.code !== 'ENOENT') warn(error);
+    if (error && error.code === 'ENOENT') {
+      /* nothing saved yet */
+    } else if (error instanceof SyntaxError) {
+      warn(error);
+      quarantine('games.json is not valid JSON');
+    } else if (error) {
+      warn(error);
+    }
   }
   cache = empty();
+  cacheStamp = fileStamp();
   return cache;
 }
 
@@ -55,6 +89,7 @@ function flush() {
     const temp = `${FILE}.tmp`;
     writeFileSync(temp, JSON.stringify(current), 'utf8');
     renameSync(temp, FILE);
+    cacheStamp = fileStamp();
     return true;
   } catch (error) {
     warn(error);

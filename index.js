@@ -39,7 +39,8 @@ const ERROR_TTL_MS = 90_000;
 
 const DEFAULTS = {
   maxRounds: 3,
-  maxHistory: 6,
+  /** Messages of the character's own conversation history given to the actor. */
+  maxHistory: 12,
   agentPreset: 'detective-npc',
   defaultCase: 'tingyun',
   childProvider: 'spawn',
@@ -162,6 +163,41 @@ function solutionView(data) {
     motive: solution.motive || '',
     timeline: Array.isArray(solution.timeline) ? solution.timeline : [],
   };
+}
+
+/**
+ * The timeline tab only shows what the player has actually learned: an entry
+ * gated by a clue appears once the clue is in the notebook; one gated by a
+ * talk appears once that character has said something matching `match`.
+ */
+export function visibleTimeline(data, game) {
+  const rows = Array.isArray(data.timeline) ? data.timeline : [];
+  const out = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    let visible = Boolean(row.base);
+    if (!visible && row.clue) visible = (game.clues || []).includes(row.clue);
+    if (!visible && row.talk) {
+      const turns = (game.talks || {})[row.talk];
+      const words = row.match ? (Array.isArray(row.match) ? row.match : [row.match]) : null;
+      visible = Array.isArray(turns) && turns.some((turn) =>
+        turn && turn.role === 'character'
+        && (!words || words.some((word) => String(turn.text || '').includes(word))));
+    }
+    if (!visible) continue;
+    const who = row.who ? (data.characters || []).find((character) => character.id === row.who) : null;
+    out.push({
+      id: row.id || `${row.at || ''}-${out.length}`,
+      at: row.at || '',
+      sort: Number(row.sort) || 0,
+      kind: row.kind || 'fact',
+      who: row.who || null,
+      name: who ? who.name : '',
+      text: row.text || '',
+    });
+  }
+  out.sort((a, b) => a.sort - b.sort || String(a.at).localeCompare(String(b.at)));
+  return out;
 }
 
 /* ------------------------------------------------------------ initiatives */
@@ -365,32 +401,7 @@ function createService({ config, data, runs, errors, art }) {
       clues,
       clueSlots,
       notes: game.notes,
-      timeline: (() => {
-        const rows = Array.isArray(data.timeline) ? data.timeline : [];
-        const out = [];
-        for (const row of rows) {
-          if (!row || typeof row !== 'object') continue;
-          let visible = Boolean(row.base);
-          if (!visible && row.clue) visible = (game.clues || []).includes(row.clue);
-          if (!visible && row.talk) {
-            const turns = (game.talks || {})[row.talk];
-            visible = Array.isArray(turns) && turns.length > 0;
-          }
-          if (!visible) continue;
-          const who = row.who ? (data.characters || []).find((character) => character.id === row.who) : null;
-          out.push({
-            id: row.id || `${row.at || ''}-${out.length}`,
-            at: row.at || '',
-            sort: Number(row.sort) || 0,
-            kind: row.kind || 'fact',
-            who: row.who || null,
-            name: who ? who.name : '',
-            text: row.text || '',
-          });
-        }
-        out.sort((a, b) => a.sort - b.sort || String(a.at).localeCompare(String(b.at)));
-        return out;
-      })(),
+      timeline: visibleTimeline(data, game),
       pending: game.initiatives.pending,
       clock: game.clock || 0,
       dawn: DAWN,
@@ -934,7 +945,6 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   return {
-    caseTitle: data.title,
     stateView,
     start,
     status,
@@ -1251,6 +1261,7 @@ export function apply(ctx, rowConfig) {
     let definitions = [];
     try {
       definitions = createTools({
+        caseTitle: data.title,
         start: (sessionId, options) => service.start(sessionId, options),
         saves: (sessionId) => service.savesText(sessionId),
         status: (sessionId) => service.status(sessionId),

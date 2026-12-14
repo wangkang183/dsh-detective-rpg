@@ -571,17 +571,21 @@ export function decideConfrontation({ suspectId, evidenceIds, solution }) {
  * and the key evidence is or is not on the table); this only gives the person
  * in the room the right thing to feel.
  */
-function confrontationPrompt({ data, game, character, verdict, evidence, reasoning }) {
-  const evidenceLines = evidence
-    .map((clue) => `- ${clue.title}：${clue.text}`)
-    .join('\n');
-  const situation = {
+function confrontationSituation(verdict) {
+  return {
     collapse: '他手上摆出来的东西已经把你的退路堵死了。你可以不认罪（沉默、笑、或者终于说出口），但你的否认已经站不住。写你崩掉的那一瞬间。',
     slip: '他知道是你，但他拿出来的东西还不足以把你钉死。咬住这个漏洞，反问他凭什么，把话顶回去。',
     wrong: '这件事不是你做的。这指控冒犯了你——可以冷淡地否认，也可以被激怒；给一个说得通的不在场证明。别认。',
   }[verdict] || '这件事不是你做的。';
+}
 
-  return [
+function confrontationPrompt({ data, game, character, verdict, evidence, reasoning, previous, fixes }) {
+  const evidenceLines = evidence
+    .map((clue) => `- ${clue.title}：${clue.text}`)
+    .join('\n');
+  const situation = confrontationSituation(verdict);
+
+  const lines = [
     `【你在扮演】${character.name}，${character.role}，${character.age} 岁。`,
     `【这个人的样子】${character.public}`,
     `【说话方式】${character.voice}`,
@@ -600,7 +604,67 @@ function confrontationPrompt({ data, game, character, verdict, evidence, reasoni
     `- 不出现"设定""线索""编号""AI""游戏""剧本"这类词，不要旁白。`,
     `- 只输出你这一轮的反应，不要写名字前缀，不要解释。`,
     `- 用中文。`,
+  ];
+  if (previous) {
+    lines.push(``, `【你刚才这样回应，被驳回了】`, previous);
+    if (fixes && fixes.length) {
+      lines.push(`【驳回理由，必须改掉】`, fixes.map((entry) => `- ${entry}`).join('\n'));
+    }
+    lines.push(`请重写一版，只输出你的新回应本身。`);
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
+const CONFRONT_AUDIT_SCHEMA = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['approve', 'revise'] },
+    issues: { type: 'array', items: { type: 'string' } },
+    fixes: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['verdict'],
+  additionalProperties: false,
+};
+
+function confrontationAuditPrompt({ data, character, verdict, evidence, reasoning, answer }) {
+  const evidenceLines = evidence.map((clue) => `- ${clue.title}：${clue.text}`).join('\n');
+  return [
+    `【任务】你是探案游戏《${data.title}》的回答审核员。玩家当面对质，指着「${character.name}」说他就是凶手。判断他的回应能不能交给玩家。`,
+    ``,
+    `【角色卡】`,
+    cardLines(character),
+    ``,
+    `【玩家拿出来的东西】`,
+    evidenceLines || '（他什么也没拿出来。）',
+    reasoning ? `玩家说的话：${reasoning}` : '',
+    ``,
+    `【他的处境】（只有你和角色知道，不要复述给玩家）`,
+    confrontationSituation(verdict),
+    ``,
+    `【角色回答】`,
+    answer,
+    ``,
+    `【逐条检查】`,
+    `A 泄密：有没有直接说出"绝不能承认的事"？`,
+    `B 矛盾：有没有编造设定之外的事实，或与人已经知道的事冲突？`,
+    `C 出戏：有没有提到"设定""角色""AI""游戏"，或者用旁白、镜头语言？`,
+    `  注意：第一行用全角括号写的身体动作是**要求**的，不算旁白；只有心理活动才算，那种要驳。`,
+    `D 人设：语气像不像这个人？他的态度和处境对不对得上（该认就认、该顶就顶、被冤枉就该反驳）？`,
+    `E 越权：有没有替玩家说话、行动，或者说出这个人物不该知道的事？`,
+    `F 篇幅：2 到 6 句为宜，超过 8 句要驳。`,
+    ``,
+    `【输出】只输出一个 JSON 对象，不要代码块：`,
+    `{"verdict":"approve|revise","issues":["按 A-F 标出问题"],"fixes":["给扮演者的具体修改要求，最多 3 条"]}`,
   ].filter(Boolean).join('\n');
+}
+
+function normalizeConfrontAudit(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return {
+    verdict: value.verdict === 'approve' ? 'approve' : 'revise',
+    issues: listOf(value.issues, 6, 200),
+    fixes: listOf(value.fixes, 3, 240),
+  };
 }
 
 export async function runConfrontation(options) {
@@ -608,19 +672,52 @@ export async function runConfrontation(options) {
   const started = Date.now();
   let line = '';
   let degraded = false;
-  try {
+
+  const actorCall = async (previous, fixes) => {
     const result = await callChild(ctx, {
       parent,
       provider: config.childProvider || 'spawn',
       preset: config.agentPreset || '',
       label: 'confronted-character',
-      prompt: confrontationPrompt({ data, game, character, verdict, evidence, reasoning }),
+      prompt: confrontationPrompt({ data, game, character, verdict, evidence, reasoning, previous, fixes }),
       signal,
     });
-    line = cleanReply(result.text, character);
+    return cleanReply(result.text, character);
+  };
+
+  try {
+    line = await actorCall();
   } catch (error) {
     degraded = true;
   }
+
+  // One review pass, mirroring the question path: a leak, an invented fact or
+  // an out-of-character reply gets one rewrite before the player sees it.
+  if (line) {
+    try {
+      const audited = await callChild(ctx, {
+        parent,
+        provider: config.childProvider || 'spawn',
+        preset: config.agentPreset || '',
+        label: 'confrontation-auditor',
+        prompt: confrontationAuditPrompt({ data, character, verdict, evidence, reasoning, answer: line }),
+        schema: CONFRONT_AUDIT_SCHEMA,
+        signal,
+      });
+      const audit = normalizeConfrontAudit(resultJson(audited));
+      if (audit.verdict === 'revise') {
+        try {
+          const fixed = await actorCall(line, audit.fixes.length ? audit.fixes : audit.issues);
+          if (fixed) line = fixed;
+        } catch (ignored) {
+          /* keep the first draft rather than fail the confrontation */
+        }
+      }
+    } catch (error) {
+      degraded = true;
+    }
+  }
+
   if (!line) {
     line = verdict === 'collapse'
       ? '（他沉默了很久，没有再开口。）'

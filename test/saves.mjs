@@ -5,7 +5,7 @@
  * pointer. This test runs it against a temp DSH_HOME: migration from the v1
  * flat file, creating saves, switching, isolation between saves, deletion.
  */
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -99,6 +99,17 @@ assert.equal(state.activeGame('session-a', 'tingyun').id, 's3');
 
 const onDisk = JSON.parse(readFileSync(FILE, 'utf8'));
 assert.equal(onDisk.version, 2, 'the file is written in the save-slot shape');
+
+/* ------------------------------------------- a broken file is kept, not lost */
+
+writeFileSync(FILE, '{ not json at all', 'utf8');
+const fresh = await import(`../state.js?corrupt=${Date.now()}`);
+assert.equal(fresh.listSaves('session-x', 'tingyun').length, 0, 'a broken file reads as empty');
+const names = readdirSync(join(home, 'storages', 'detective-rpg'));
+assert.ok(
+  names.some((name) => name.startsWith('games.json.corrupt-')),
+  'the broken file is moved aside instead of being overwritten',
+);
 
 rmSync(home, { recursive: true, force: true });
 console.log('saves: all assertions passed');

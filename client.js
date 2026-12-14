@@ -94,11 +94,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function seconds(ms) {
-      if (!ms || ms < 1000) return '<1s';
-      return `${Math.round(ms / 1000)}s`;
-    }
-
     /* ------------------------------------------------------------------ copy */
 
     const COPY = {
@@ -1105,32 +1100,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function Sheet({ title, onClose, tabs, tab, onTab, children, foot }) {
-      return h(
-        'div',
-        { className: 'drp-sheet' },
-        h('div', { className: 'drp-sheethead' },
-          h('span', { className: 'drp-sheetname drp-serif' }, title),
-          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
-        ),
-        tabs
-          ? h('div', { className: 'drp-tabs' },
-              tabs.map((entry) =>
-                h('button', {
-                  type: 'button',
-                  key: entry.id,
-                  className: 'drp-tab',
-                  'data-on': tab === entry.id ? '1' : '0',
-                  onClick: () => onTab(entry.id),
-                }, entry.label),
-              ),
-            )
-          : null,
-        h('div', { className: 'drp-sheetbody' }, children),
-        foot ? h('div', { className: 'drp-foot' }, foot) : null,
-      );
-    }
-
     function ProfileSheet({ state, character, onClose, onTalk, busy }) {
       const turns = (state.talks || {})[character.id] || [];
       const asked = turns.filter((turn) => turn.role === 'player').length;
@@ -1828,7 +1797,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function EndingView({ state, onRestart, busy }) {
+    function EndingView({ state, onRestart, onOpenSaves, busy }) {
       const finished = state.finished;
       const solution = finished.solution || {};
       const sealed = finished.ending === 'perfect';
@@ -1857,6 +1826,9 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'drp-foot' },
+          onOpenSaves
+            ? h('button', { type: 'button', className: 'drp-btn', onClick: onOpenSaves }, COPY.saves)
+            : null,
           h('button', { type: 'button', className: 'drp-btn', disabled: busy, onClick: onRestart }, COPY.again),
         ),
       );
@@ -2125,7 +2097,18 @@ window.__ModuleLoader__.load({
 
       if (state.finished) {
         return h('div', { className: 'drp-root' }, h(Style),
-          h(EndingView, { state, onRestart: newSave, busy }));
+          h(EndingView, { state, onRestart: newSave, onOpenSaves: () => setSheet('saves'), busy }),
+          sheet === 'saves'
+            ? h(SaveSheet, {
+                state,
+                busy,
+                onClose: () => setSheet(null),
+                onOpen: openSaveById,
+                onNew: newSave,
+                onDelete: deleteSaveById,
+              })
+            : null,
+        );
       }
 
       return h('div', { className: 'drp-root' }, h(Style),
@@ -2287,7 +2270,7 @@ window.__ModuleLoader__.load({
         window.__DETECTIVE_RPG_HOOK__({
           Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
-          NotebookSheet, Sheet,
+          NotebookSheet,
         });
       } catch (error) {
         /* the seam must never break the plugin */

@@ -43,6 +43,6 @@
 
 - 案件在 `cases/*.json`（真相、人物、线索、地点、主动事件、结局）。
 - 美术提示词在 `scripts/art-prompts.mjs`；`gen-art.mjs` 用火山方舟 Seedream 出图，`cutout-art.mjs` 把绿幕抠成透明 WebP，`compress-art.mjs` 压到目标体积。仓库里已带成品图，**不重跑也能玩**。重跑需要自己的 `ARK_API_KEY`（写进 `.art-key`，已在 `.gitignore`）。
-- 测试：`node test/confront.mjs`、`node test/saves.mjs`、`node test/render.mjs`（纯 Node，无依赖）。
+- 测试：`node test/confront.mjs`、`node test/saves.mjs`、`node test/timeline.mjs`、`node test/render.mjs`（纯 Node，无依赖）。
 
 完整的机制、配置项与限制见 [docs/DETAIL.md](docs/DETAIL.md)。
