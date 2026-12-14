@@ -565,7 +565,7 @@ function createService({ config, data, runs, errors, art }) {
     const hour = Math.floor(rest / 60);
     const minute = rest % 60;
     const pad = (value) => String(value).padStart(2, '0');
-    return `${pad(hour)}:${pad(minute)}${day > 0 ? ' 次日' : ''}`;
+    return `${day > 0 ? '次日 ' : ''}${pad(hour)}:${pad(minute)}`;
   }
 
   /**

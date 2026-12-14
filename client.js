@@ -186,7 +186,7 @@ window.__ModuleLoader__.load({
       current: '当前',
       delete: '删除',
       delete_confirm: '确认删除',
-      fullscreen: '放大',
+      fullscreen: '放大画面',
       menu: '更多',
       collapse: '收起',
       sealed: '真相',
@@ -372,6 +372,23 @@ window.__ModuleLoader__.load({
         font-size:11px;letter-spacing:.12em;font-variant-numeric:tabular-nums;
         -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
       .drp-clock[data-low="1"]{color:#f0c07a;border-color:rgba(200,134,47,.6);}
+      /* The corner menu is a paper slip dropped on the desk, not a web dropdown. */
+      .drp-note{position:absolute;right:12px;top:48px;z-index:7;width:176px;padding:10px 8px 8px;
+        background:linear-gradient(176deg,#f4ecdc 0%,#e9dfca 100%);color:#2b251e;border-radius:2px;
+        box-shadow:0 16px 34px rgba(0,0,0,.5),0 0 0 1px rgba(60,50,38,.25);
+        transform:rotate(1.2deg);animation:drp-up .18s ease both;}
+      .drp-note:before{content:'';position:absolute;left:50%;top:-6px;width:40px;height:12px;
+        transform:translateX(-50%) rotate(-2deg);background:rgba(214,196,150,.9);
+        box-shadow:0 1px 2px rgba(0,0,0,.18);}
+      .drp-notehead{display:flex;align-items:center;justify-content:space-between;
+        padding:1px 6px 8px;margin-bottom:3px;border-bottom:1px solid rgba(60,50,38,.2);}
+      .drp-notehead span{font-family:ui-serif,'Songti SC',serif;font-size:10.5px;letter-spacing:.26em;color:#a8342a;}
+      .drp-notex{appearance:none;border:0;background:transparent;color:#8a7d68;font:inherit;font-size:12px;
+        width:20px;height:20px;line-height:1;border-radius:2px;cursor:pointer;}
+      .drp-notex:hover{background:rgba(60,50,38,.08);color:#2b251e;}
+      .drp-noteitem{display:block;width:100%;border:0;background:transparent;color:#2b251e;font:inherit;
+        font-size:12px;letter-spacing:.06em;padding:8px 7px;cursor:pointer;border-radius:2px;text-align:left;}
+      .drp-noteitem:hover{background:rgba(60,50,38,.08);}
       .drp-act{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:2px;
         background:rgba(10,12,15,.66);border:1px solid rgba(243,238,229,.28);color:#f3eee5;
         font:inherit;font-size:11.5px;letter-spacing:.14em;cursor:pointer;
@@ -491,10 +508,6 @@ window.__ModuleLoader__.load({
       .drp-cluetext{font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary);margin-top:6px;}
       .drp-cluesrc{font-size:10px;letter-spacing:.12em;color:var(--dsw-alias-label-secondary);
         margin-top:8px;padding-top:6px;border-top:1px dashed var(--drp-hair);}
-      .drp-place{display:flex;align-items:center;gap:10px;width:100%;border:0;
-        border-bottom:1px solid var(--drp-hair);background:transparent;color:inherit;font:inherit;
-        padding:12px 14px;text-align:left;cursor:pointer;}
-      .drp-place:hover{background:var(--drp-soft);}
       .drp-placemain{flex:1 1 auto;min-width:0;}
       .drp-placename{display:block;font-size:13px;font-weight:700;
         font-family:ui-serif,'Songti SC',serif;}
@@ -2206,24 +2219,29 @@ window.__ModuleLoader__.load({
         }),
 
         menuOpen
-          ? h('div', { className: 'drp-sheet', style: { inset: 'auto 12px 96px auto', width: 190, height: 'auto',
-              border: '1px solid var(--drp-hair)', borderRadius: 3, overflow: 'hidden', zIndex: 7 } },
-              h('div', { style: { display: 'flex', flexDirection: 'column' } },
-                h('button', { type: 'button', className: 'drp-place', onClick: fullscreen }, COPY.fullscreen),
+          ? h('div', { className: 'drp-note' },
+              h('div', { className: 'drp-notehead' },
+                h('span', null, COPY.saves),
                 h('button', {
                   type: 'button',
-                  className: 'drp-place',
-                  onClick: () => {
-                    setMenuOpen(false);
-                    setSheet('saves');
-                  },
-                }, COPY.saves),
-                h('button', {
-                  type: 'button',
-                  className: 'drp-place',
+                  className: 'drp-notex',
                   onClick: () => setMenuOpen(false),
-                }, COPY.cancel),
+                  title: COPY.cancel,
+                }, '×'),
               ),
+              h('button', {
+                type: 'button',
+                className: 'drp-noteitem',
+                onClick: () => {
+                  setMenuOpen(false);
+                  setSheet('saves');
+                },
+              }, '切换 · 新开一档'),
+              h('button', {
+                type: 'button',
+                className: 'drp-noteitem',
+                onClick: fullscreen,
+              }, COPY.fullscreen),
             )
           : null,
 
