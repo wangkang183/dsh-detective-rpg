@@ -169,7 +169,7 @@ function normalizeGame(raw, caseId) {
       }))
       .filter((row) => row.text)
       .slice(-200),
-    /** Minutes after 22:30. A confrontation costs 45; dawn at 05:30 is 420. */
+    /** Minutes after 22:30. A confrontation costs 140; dawn at 05:30 is 420. */
     clock: Number.isFinite(game.clock) ? Math.max(0, Math.trunc(game.clock)) : 0,
     attempts: (Array.isArray(game.attempts) ? game.attempts : [])
       .filter((row) => row && typeof row === 'object')
@@ -240,8 +240,24 @@ function normalizeSlot(raw, caseId) {
   return slot;
 }
 
+function slotKey(sessionId, caseId) {
+  return `${gameKey(sessionId)}::${caseId}`;
+}
+
 function slotOf(store, sessionId, caseId) {
-  const key = gameKey(sessionId);
+  const key = slotKey(sessionId, caseId);
+  const legacyKey = gameKey(sessionId);
+  // Older files keyed a slot by session alone. Move it under its case the
+  // first time a case-scoped read happens.
+  if (!store.games[key] && legacyKey !== key && store.games[legacyKey]) {
+    const legacy = store.games[legacyKey];
+    const saves = legacy && legacy.saves ? Object.values(legacy.saves) : [];
+    const legacyCase = saves.find((save) => save && save.caseId)?.caseId || caseId;
+    if (legacyCase === caseId) {
+      store.games[key] = legacy;
+      delete store.games[legacyKey];
+    }
+  }
   const slot = normalizeSlot(store.games[key], caseId);
   store.games[key] = slot;
   return slot;
@@ -320,9 +336,9 @@ export function listSaves(sessionId, caseId) {
     .map(({ order, ...row }) => row);
 }
 
-export function switchSave(sessionId, saveId) {
+export function switchSave(sessionId, caseId, saveId) {
   const store = load();
-  const slot = slotOf(store, sessionId, null);
+  const slot = slotOf(store, sessionId, caseId);
   if (!slot.saves[saveId]) return null;
   slot.active = saveId;
   flush();
@@ -330,9 +346,9 @@ export function switchSave(sessionId, saveId) {
 }
 
 /** Remove one save; the most recent survivor becomes active. */
-export function deleteSave(sessionId, saveId) {
+export function deleteSave(sessionId, caseId, saveId) {
   const store = load();
-  const slot = slotOf(store, sessionId, null);
+  const slot = slotOf(store, sessionId, caseId);
   if (!slot.saves[saveId]) return null;
   delete slot.saves[saveId];
   if (slot.active === saveId) {

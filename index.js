@@ -63,6 +63,7 @@ function loadArt() {
   const art = {
     cover: null,
     scene: null,
+    scenes: {},
     player: null,
     casefile: null,
     notebook: null,
@@ -87,6 +88,10 @@ function loadArt() {
   };
   art.cover = claim(manifest.cover);
   art.scene = claim(manifest.scene);
+  for (const [caseId, file] of Object.entries(manifest.scenes || {})) {
+    const url = claim(file);
+    if (url) art.scenes[caseId] = url;
+  }
   art.casefile = claim(manifest.casefile);
   art.notebook = claim(manifest.notebook);
   art.player = claim(manifest.player) || (manifest.characters && manifest.characters.player
@@ -140,6 +145,7 @@ function publicCase(data) {
   return {
     id: data.id,
     title: data.title,
+    episode: data.episode || '',
     subtitle: data.subtitle,
     place: data.place,
     time: data.time,
@@ -276,7 +282,27 @@ function applyInitiative(draft, initiative) {
 
 /* ------------------------------------------------------------------ service */
 
-function createService({ config, data, runs, errors, art }) {
+function createService({ config, data, runs, errors, art, catalog, isUnlocked }) {
+  /** runs/errors are keyed per session and case: two cases never block each other. */
+  const serviceKey = (sessionId) => `${gameKey(sessionId)}::${data.id}`;
+
+  /** The catalog as this session sees it: which cases are open, started, done. */
+  function caseCatalog(sessionId) {
+    return (catalog || []).map((entry) => {
+      const own = listSaves(sessionId, entry.id);
+      const needs = entry.requires ? listSaves(sessionId, entry.requires) : [];
+      return {
+        id: entry.id,
+        title: entry.title,
+        subtitle: entry.subtitle || '',
+        episode: entry.episode || '',
+        unlocked: !entry.requires || own.length > 0 || needs.some((row) => row.finished),
+        started: own.length > 0,
+        finished: own.some((row) => row.finished),
+      };
+    });
+  }
+
   function requireCharacter(name) {
     const needle = text(name, 60).toLowerCase();
     if (!needle) throw coded('bad-request', '请指定要问的角色。');
@@ -307,15 +333,21 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   function stateView(sessionId) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     const game = currentGame(sessionId);
     const run = runs.get(key);
     const error = errors.get(key);
+    const cases = caseCatalog(sessionId);
+    const nextMeta = data.next ? cases.find((entry) => entry.id === data.next) : null;
     const base = {
+      cases,
+      nextCase: nextMeta && nextMeta.unlocked
+        ? { id: nextMeta.id, title: nextMeta.title, episode: nextMeta.episode }
+        : null,
       case: {
         ...publicCase(data),
         cover: art.cover,
-        sceneImage: art.scene,
+        sceneImage: art.scenes[data.id] || art.scene,
         playerPortrait: art.player,
         caseFileImage: art.casefile,
         notebookImage: art.notebook,
@@ -480,8 +512,12 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   function start(sessionId, options) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     if (runs.has(key)) throw coded('busy', '角色还在说话，稍等一下。');
+    if (typeof isUnlocked === 'function' && !isUnlocked(sessionId)) {
+      const previous = catalog.find((entry) => entry.id === data.unlockedBy);
+      throw coded('locked', `这一周目还没开启：先解开《${previous ? previous.title : data.unlockedBy}》再看。`);
+    }
     const existing = currentGame(sessionId);
     if (existing && !(options && options.restart)) {
       const view = stateView(sessionId);
@@ -536,7 +572,7 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   function inspect(sessionId, placeName) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     if (runs.has(key)) throw coded('busy', '角色还在说话，稍等一下。');
     const game = currentGame(sessionId);
     if (!game) throw coded('not-started', '还没有开局，先调用 detective_start。');
@@ -596,7 +632,7 @@ function createService({ config, data, runs, errors, art }) {
    * solve the mystery by accusing everyone in turn.
    */
   async function confront(sessionId, options) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     const parent = options && options.parent;
     if (!parent || !parent.id) throw coded('no-agent', '没有可用的 agent 会话。');
     guardIdle(sessionId);
@@ -713,7 +749,7 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   async function ask(sessionId, options) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     const parent = options && options.parent;
     if (!parent || !parent.id) throw coded('no-agent', '没有可用的 agent 会话。');
     if (runs.has(key)) throw coded('busy', '上一句话还没审核完，稍等一下。');
@@ -812,37 +848,37 @@ function createService({ config, data, runs, errors, art }) {
   /* ------------------------------------------------------------- saves */
 
   function guardIdle(sessionId) {
-    if (runs.has(gameKey(sessionId))) throw coded('busy', '角色还在说话，稍等一下。');
+    if (runs.has(serviceKey(sessionId))) throw coded('busy', '角色还在说话，稍等一下。');
   }
 
   /** Start another save from zero. The current one is kept. */
   function newSave(sessionId) {
     guardIdle(sessionId);
     createSave(sessionId, data.id);
-    errors.delete(gameKey(sessionId));
+    errors.delete(serviceKey(sessionId));
     return stateView(sessionId);
   }
 
   function openSave(sessionId, saveId) {
     guardIdle(sessionId);
-    if (!switchSave(sessionId, text(saveId, 20))) throw coded('bad-request', '没有这个存档。');
-    errors.delete(gameKey(sessionId));
+    if (!switchSave(sessionId, data.id, text(saveId, 20))) throw coded('bad-request', '没有这个存档。');
+    errors.delete(serviceKey(sessionId));
     return stateView(sessionId);
   }
 
   function removeSave(sessionId, saveId) {
     guardIdle(sessionId);
-    const remaining = deleteSave(sessionId, text(saveId, 20));
-    errors.delete(gameKey(sessionId));
+    const remaining = deleteSave(sessionId, data.id, text(saveId, 20));
+    errors.delete(serviceKey(sessionId));
     return { view: stateView(sessionId), left: Boolean(remaining) };
   }
 
   function savesText(sessionId) {
     const rows = listSaves(sessionId, data.id);
-    if (!rows.length) return '还没有存档。用 detective_start 开第一档。';
+    if (!rows.length) return `《${data.title}》还没有存档。用 detective_start 开第一档。`;
     const total = (data.clues || []).length;
     return [
-      `存档（共 ${rows.length} 档）：`,
+      `《${data.title}》的存档（共 ${rows.length} 档）：`,
       ...rows.map((row) => `- ${row.label}${row.current ? '（当前）' : ''} · ${row.clues}/${total} 条线索 · 问过 ${row.asked} 轮${row.finished ? ' · 已结案' : ''}`),
     ].join('\n');
   }
@@ -883,7 +919,7 @@ function createService({ config, data, runs, errors, art }) {
    * panel can poll the same way.
    */
   async function search(sessionId, options) {
-    const key = gameKey(sessionId);
+    const key = serviceKey(sessionId);
     const parent = options && options.parent;
     if (!parent || !parent.id) throw coded('no-agent', '没有可用的 agent 会话。');
     guardIdle(sessionId);
@@ -957,6 +993,8 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   return {
+    evidenceRoles: keyRolesOf(data),
+    slotsFrom: (evidence) => evidenceSlotsFor(data, evidence),
     stateView,
     start,
     status,
@@ -973,6 +1011,16 @@ function createService({ config, data, runs, errors, art }) {
     markSeen,
     requireCharacter,
   };
+}
+
+/** Accept either an ordered array or a { role: clue } map from a tool call. */
+function evidenceSlotsFor(data, evidence) {
+  const roles = keyRolesOf(data);
+  if (Array.isArray(evidence)) return evidence.slice(0, roles.length);
+  if (evidence && typeof evidence === 'object') {
+    return roles.map((role) => (typeof evidence[role] === 'string' ? evidence[role] : ''));
+  }
+  return [];
 }
 
 /* -------------------------------------------------------------------- utils */
@@ -1038,8 +1086,9 @@ function refusalOf(config, ctx, req) {
 export function apply(ctx, rowConfig) {
   const config = { ...DEFAULTS, ...(rowConfig && typeof rowConfig === 'object' ? rowConfig : {}) };
   const cases = loadCases();
-  const data = cases.get(config.defaultCase) || [...cases.values()][0];
-  if (!data) {
+  const ordered = [...cases.values()].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+  const defaultData = cases.get(config.defaultCase) || ordered[0];
+  if (!defaultData) {
     try {
       console.warn('[detective-rpg] no case data found; the plugin is inactive');
     } catch (ignored) {
@@ -1051,7 +1100,72 @@ export function apply(ctx, rowConfig) {
   const runs = new Map();
   const errors = new Map();
   const art = loadArt();
-  const service = createService({ config, data, runs, errors, art });
+  const catalog = ordered.map((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    subtitle: entry.subtitle || '',
+    episode: entry.episode || '',
+    requires: entry.unlockedBy || '',
+  }));
+
+  /** A later episode stays closed until an earlier one has been finished. */
+  function caseUnlocked(entry, sessionId) {
+    if (!entry.unlockedBy) return true;
+    if (listSaves(sessionId, entry.id).length > 0) return true;
+    return listSaves(sessionId, entry.unlockedBy).some((row) => row.finished);
+  }
+
+  const services = new Map();
+  for (const entry of ordered) {
+    services.set(entry.id, createService({
+      config,
+      data: entry,
+      runs,
+      errors,
+      art,
+      catalog,
+      isUnlocked: (sessionId) => caseUnlocked(entry, sessionId),
+    }));
+  }
+  const defaultCaseId = defaultData.id;
+  /** Which case this session last looked at; falls back to its newest save. */
+  const sessionCase = new Map();
+
+  function matchCaseId(value) {
+    const wanted = text(value, 60).toLowerCase();
+    if (!wanted) return '';
+    if (cases.has(wanted)) return wanted;
+    const hit = ordered.find((entry) =>
+      (entry.episode && entry.episode.toLowerCase() === wanted)
+      || (entry.title && entry.title.toLowerCase() === wanted));
+    return hit ? hit.id : '';
+  }
+
+  function newestActiveCase(sessionId) {
+    let best = null;
+    for (const entry of ordered) {
+      const game = activeGame(sessionId, entry.id);
+      if (game && game.updatedAt && (!best || game.updatedAt > best.at)) {
+        best = { id: entry.id, at: game.updatedAt };
+      }
+    }
+    return best ? best.id : '';
+  }
+
+  function resolveCaseId(sessionId, requested) {
+    const hit = matchCaseId(requested);
+    if (hit) {
+      sessionCase.set(gameKey(sessionId), hit);
+      return hit;
+    }
+    const remembered = sessionCase.get(gameKey(sessionId));
+    if (remembered && services.has(remembered)) return remembered;
+    return newestActiveCase(sessionId) || defaultCaseId;
+  }
+
+  function serviceFor(sessionId, requested) {
+    return services.get(resolveCaseId(sessionId, requested));
+  }
 
   /* ---------------------------------------------------------------- routes */
 
@@ -1110,7 +1224,10 @@ export function apply(ctx, rowConfig) {
         send(res, 400, { ok: false, code: 'bad-request', message: 'unknown op' });
         return;
       }
-      send(res, 200, { ok: true, state: service.stateView(sessionId) });
+      send(res, 200, {
+        ok: true,
+        state: serviceFor(sessionId, url.searchParams.get('case')).stateView(sessionId),
+      });
       return;
     }
 
@@ -1137,6 +1254,28 @@ export function apply(ctx, rowConfig) {
       return;
     }
 
+    if (op === 'case.select') {
+      const target = matchCaseId(payload.caseId || payload.case);
+      const chosen = target ? cases.get(target) : null;
+      if (!chosen) {
+        send(res, 400, { ok: false, code: 'bad-request', message: '没有这个案件。' });
+        return;
+      }
+      if (!caseUnlocked(chosen, sessionId)) {
+        const previous = catalog.find((entry) => entry.id === chosen.unlockedBy);
+        send(res, 409, {
+          ok: false,
+          code: 'locked',
+          message: `这一周目还没开启：先解开《${previous ? previous.title : chosen.unlockedBy}》。`,
+        });
+        return;
+      }
+      sessionCase.set(gameKey(sessionId), chosen.id);
+      send(res, 200, { ok: true, state: services.get(chosen.id).stateView(sessionId) });
+      return;
+    }
+
+    const service = serviceFor(sessionId, text(payload.case, 60));
     try {
       if (op === 'state') {
         send(res, 200, { ok: true, state: service.stateView(sessionId) });
@@ -1261,7 +1400,9 @@ export function apply(ctx, rowConfig) {
       send(res, 400, { ok: false, code: 'bad-request', message: `未知操作：${op}` });
     } catch (error) {
       const code = (error && error.code) || 'error';
-      const status = code === 'busy' ? 409 : code === 'bad-request' ? 400 : code === 'not-started' ? 409 : 500;
+      const status = code === 'busy' || code === 'locked' || code === 'not-started'
+        ? 409
+        : code === 'bad-request' ? 400 : 500;
       send(res, status, { ok: false, code, message: (error && error.message) || String(error) });
     }
   }
@@ -1273,24 +1414,30 @@ export function apply(ctx, rowConfig) {
     let definitions = [];
     try {
       definitions = createTools({
-        caseTitle: data.title,
-        evidenceRoles: keyRolesOf(data),
-        /** Accept either an ordered array or a { role: clue } map from the tool call. */
-        slotsFrom: (evidence) => {
-          const roles = keyRolesOf(data);
-          if (Array.isArray(evidence)) return evidence.slice(0, roles.length);
-          if (evidence && typeof evidence === 'object') {
-            return roles.map((role) => (typeof evidence[role] === 'string' ? evidence[role] : ''));
+        caseTitle: defaultData.title,
+        cases: catalog,
+        evidenceRoles: keyRolesOf(defaultData),
+        slotsFrom: (evidence) => evidenceSlotsFor(defaultData, evidence),
+        start: (sessionId, options) => {
+          const wanted = options && options.case;
+          if (wanted && !matchCaseId(wanted)) {
+            throw new Error(`没有这个案件：${wanted}。可选：${catalog.map((entry) => entry.id).join('、')}`);
           }
-          return [];
+          return serviceFor(sessionId, wanted).start(sessionId, options);
         },
-        start: (sessionId, options) => service.start(sessionId, options),
-        saves: (sessionId) => service.savesText(sessionId),
-        status: (sessionId) => service.status(sessionId),
-        inspect: (sessionId, place) => service.inspect(sessionId, place).text,
-        confront: (sessionId, options) => service.confront(sessionId, { ...options, ctx }),
-        ask: (sessionId, options) => service.ask(sessionId, { ...options, ctx }),
-        search: (sessionId, options) => service.search(sessionId, { ...options, ctx }),
+        saves: (sessionId) => serviceFor(sessionId).savesText(sessionId),
+        status: (sessionId) => serviceFor(sessionId).status(sessionId),
+        inspect: (sessionId, place) => serviceFor(sessionId).inspect(sessionId, place).text,
+        confront: (sessionId, options) => {
+          const svc = serviceFor(sessionId, options && options.case);
+          return svc.confront(sessionId, {
+            ...options,
+            evidence: svc.slotsFrom(options && options.evidence),
+            ctx,
+          });
+        },
+        ask: (sessionId, options) => serviceFor(sessionId).ask(sessionId, { ...options, ctx }),
+        search: (sessionId, options) => serviceFor(sessionId).search(sessionId, { ...options, ctx }),
       });
     } catch (error) {
       try {
@@ -1323,6 +1470,7 @@ export function apply(ctx, rowConfig) {
           order: 181,
           text: [
             '探案游戏：用户说想玩探案、查案、推理或角色扮演时，告诉他右侧栏有「探案」面板；他也可以在对话里玩——用 detective_start 开局，',
+            `目前有${catalog.map((entry) => `${entry.episode ? `${entry.episode} ` : ''}《${entry.title}》`).join('、')}；后面的周目要先解开前一段才能开，detective_start 传 case 可以换周目。`,
             'detective_talk 问话，detective_inspect 勘察，detective_search 搜证，detective_accuse 对质。问话要等十几秒，这时只说一句「他顿了顿」之类的过场；拿到台词就原样给玩家，',
             '不要提审核、子代理或任何幕后机制，也不要在面板已有进度时重复开局。',
           ].join(''),

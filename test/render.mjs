@@ -134,6 +134,7 @@ const CHARACTERS = [
 const CASE = {
   id: 'tingyun',
   title: '雨夜·停云山庄',
+  episode: '一周目',
   cover: '/detective-rpg/art/cover.png',
   sceneImage: '/detective-rpg/art/scene-hall.webp',
   playerPortrait: '/detective-rpg/art/char-player.webp',
@@ -183,6 +184,17 @@ function state(patch) {
   return {
     started: true,
     case: CASE,
+    cases: [
+      {
+        id: 'tingyun', title: '雨夜·停云山庄', episode: '一周目', subtitle: '暴雨封山的第二夜。',
+        unlocked: true, started: true, finished: false,
+      },
+      {
+        id: 'tingyun2', title: '雨夜·停云山庄 Ⅱ', episode: '二周目', subtitle: '同一个雨夜，倒在厨房里的换成了管家。',
+        unlocked: false, started: false, finished: false,
+      },
+    ],
+    nextCase: null,
     characters: CHARACTERS,
     places: [
       { id: 'study', name: '书房', hint: '尸体已经移走。', inspected: true },
@@ -291,6 +303,7 @@ const sceneProps = {
   onSearch: () => {},
   onAccuse: () => {},
   onOpenNotebook: () => {},
+  onCasePick: () => {},
 };
 
 render('Scene(intro)', registered.Scene, { ...sceneProps, state: state({ started: false }) });
@@ -356,6 +369,12 @@ render('Saves', registered.SaveSheet, {
   onOpen: () => {},
   onNew: () => {},
   onDelete: () => {},
+});
+render('Cases', registered.CaseSheet, {
+  state: S,
+  busy: false,
+  onClose: () => {},
+  onPick: () => {},
 });
 render('Casebook', registered.CasebookSheet, {
   state: S,

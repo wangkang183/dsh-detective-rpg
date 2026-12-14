@@ -65,6 +65,7 @@ async function main() {
   const entries = [];
   if (manifest.cover) entries.push(['cover', manifest.cover]);
   if (manifest.scene) entries.push(['scene', manifest.scene]);
+  for (const [caseId, file] of Object.entries(manifest.scenes || {})) entries.push([`scene2:${caseId}`, file]);
   for (const [id, file] of Object.entries(manifest.characters || {})) entries.push([`char:${id}`, file]);
   for (const [id, file] of Object.entries(manifest.clues || {})) entries.push([`clue:${id}`, file]);
 
@@ -96,6 +97,9 @@ async function main() {
     console.log(`✓ ${label.padEnd(14)} ${(input.length / 1024).toFixed(0).padStart(5)}KB → ${(output.length / 1024).toFixed(0).padStart(4)}KB  ${target}`);
     if (manifest.cover === file) manifest.cover = target;
     if (manifest.scene === file) manifest.scene = target;
+    if (manifest.scenes && label.startsWith('scene2:') && manifest.scenes[label.slice(7)] === file) {
+      manifest.scenes[label.slice(7)] = target;
+    }
     if (manifest.characters[label.slice(5)] === file) manifest.characters[label.slice(5)] = target;
     if (manifest.clues[label.slice(5)] === file) manifest.clues[label.slice(5)] = target;
   }

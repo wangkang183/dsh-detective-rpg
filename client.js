@@ -180,6 +180,8 @@ window.__ModuleLoader__.load({
       reset_confirm: '确定重开？进度会丢',
       saves: '存档',
       new_save: '新开一档',
+      cases_title: '案件',
+      case_switch: '换一桩案子',
       no_saves: '还没有存档。新开一档，就会写在这里。',
       save_hint: '新开一档会从零开始；旧的档原样留着。',
       current: '当前',
@@ -423,6 +425,13 @@ window.__ModuleLoader__.load({
         text-shadow:0 2px 14px rgba(0,0,0,.8);}
       .drp-intro p{margin:0;font-size:12px;line-height:1.75;color:rgba(243,238,229,.78);max-width:34em;}
       .drp-intro .drp-kicker{color:rgba(243,238,229,.66);}
+      .drp-casepick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:2px;}
+      .drp-casebtn{appearance:none;border:1px solid rgba(243,238,229,.22);background:rgba(10,12,15,.42);
+        color:rgba(243,238,229,.82);font:inherit;font-size:10.5px;letter-spacing:.18em;padding:6px 12px;
+        border-radius:2px;cursor:pointer;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+      .drp-casebtn:hover{border-color:rgba(243,238,229,.45);color:#f3eee5;}
+      .drp-casebtn[data-on="1"]{border-color:rgba(200,134,47,.7);color:#f0c07a;background:rgba(200,134,47,.14);}
+      .drp-casebtn[data-locked="1"]{opacity:.45;cursor:default;}
       .drp-start{align-self:flex-start;appearance:none;border:1px solid rgba(243,238,229,.5);
         background:rgba(10,12,15,.42);color:var(--drp-ink);border-radius:3px;padding:9px 20px;
         font:inherit;font-size:13px;letter-spacing:.16em;cursor:pointer;
@@ -617,6 +626,18 @@ window.__ModuleLoader__.load({
         color:#6a5f4e;font-family:ui-serif,'Songti SC',serif;}
       /* ---- the save drawer: paper slips inside the same folder ----------- */
       .drp-savepaper{padding:13px 13px 16px;}
+      .drp-casecard{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;margin-bottom:10px;
+        border:1px solid rgba(60,50,38,.22);border-radius:2px;background:#fbf6ea;padding:11px 12px 10px;
+        box-shadow:0 2px 7px rgba(50,42,30,.14);color:inherit;font:inherit;cursor:pointer;}
+      .drp-casecard:hover{background:#f6efe0;}
+      .drp-casecard[data-on="1"]{border-color:rgba(168,52,42,.5);
+        box-shadow:0 2px 7px rgba(50,42,30,.14),0 0 0 1px rgba(168,52,42,.18) inset;}
+      .drp-casecard:disabled{cursor:default;opacity:.62;}
+      .drp-casecard:disabled:hover{background:#fbf6ea;}
+      .drp-casecardep{font-size:9.5px;letter-spacing:.2em;color:#a8342a;}
+      .drp-casecardtitle{font-size:13.5px;letter-spacing:.04em;color:#241f19;}
+      .drp-casecardsub{font-size:10.5px;line-height:1.55;color:#6a5f4e;}
+      .drp-casecardtag{font-size:9.5px;letter-spacing:.1em;color:#8a7d68;margin-top:2px;}
       .drp-savecard{position:relative;display:flex;align-items:stretch;margin-bottom:10px;
         border:1px solid rgba(60,50,38,.22);border-radius:2px;background:#fbf6ea;
         box-shadow:0 2px 7px rgba(50,42,30,.14);}
@@ -949,7 +970,7 @@ window.__ModuleLoader__.load({
       return `${name}${COPY.phase.gate}`;
     }
 
-    function Scene({ state, onStart, onOpenCasebook, onOpenNotebook, onOpenMenu, onOpenCharacter, onOpenMe, onSearch, onAccuse, busy, menuOpen, waiting, recent, pending, onGoTo }) {
+    function Scene({ state, onStart, onOpenCasebook, onOpenNotebook, onOpenMenu, onOpenCharacter, onOpenMe, onSearch, onAccuse, onCasePick, busy, menuOpen, waiting, recent, pending, onGoTo }) {
       const data = state.case;
       // The panel passes the callout explicitly; falling back to the state keeps
       // the component usable on its own (and in the render harness).
@@ -1114,6 +1135,23 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'drp-intro' },
               h('div', { className: 'drp-kicker' }, COPY.intro_kicker),
+              (state.cases || []).length > 1
+                ? h('div', { className: 'drp-casepick' },
+                    state.cases.map((entry) => {
+                      const on = state.case.id === entry.id;
+                      return h('button', {
+                        type: 'button',
+                        key: entry.id,
+                        className: 'drp-casebtn',
+                        'data-on': on ? '1' : '0',
+                        'data-locked': entry.unlocked ? '0' : '1',
+                        disabled: busy || (!entry.unlocked && !on),
+                        title: entry.unlocked ? entry.title : '解开前一段后开启',
+                        onClick: () => { if (!on) onCasePick(entry.id); },
+                      }, entry.episode || entry.title);
+                    }),
+                  )
+                : null,
               h('h1', { className: 'drp-serif' }, data.title),
               h('p', null, data.subtitle),
               h('button', { type: 'button', className: 'drp-start', disabled: busy, onClick: onStart },
@@ -1845,7 +1883,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function EndingView({ state, onRestart, onOpenSaves, busy }) {
+    function EndingView({ state, onRestart, onOpenSaves, nextCase, onNextCase, busy }) {
       const finished = state.finished;
       const solution = finished.solution || {};
       const sealed = finished.ending === 'perfect';
@@ -1876,6 +1914,14 @@ window.__ModuleLoader__.load({
         h('div', { className: 'drp-foot' },
           onOpenSaves
             ? h('button', { type: 'button', className: 'drp-btn', onClick: onOpenSaves }, COPY.saves)
+            : null,
+          nextCase && onNextCase
+            ? h('button', {
+                type: 'button',
+                className: 'drp-btn primary',
+                disabled: busy,
+                onClick: () => onNextCase(nextCase.id),
+              }, `进入${nextCase.episode || '下一周目'}`)
             : null,
           h('button', { type: 'button', className: 'drp-btn', disabled: busy, onClick: onRestart }, COPY.again),
         ),
@@ -1993,6 +2039,47 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function CaseSheet({ state, busy, onClose, onPick }) {
+      const cases = state.cases || [];
+      const current = state.case && state.case.id;
+      return h('div', { className: 'drp-sheet drp-dossier' },
+        h('div', { className: 'drp-folder' },
+          h('div', { className: 'drp-filehead' },
+            h('div', { className: 'drp-fileseal' }, '案', h('br'), '件'),
+            h('div', { className: 'drp-filetitle' },
+              h('h2', { className: 'drp-serif' }, COPY.cases_title),
+              h('span', null, '周目按顺序解锁；后面的周目要先解开前一段。'),
+            ),
+            h('button', { type: 'button', className: 'drp-fileclose', onClick: onClose, title: COPY.collapse }, COPY.collapse),
+          ),
+          h('div', { className: 'drp-filebody' },
+            h('div', { className: 'drp-savepaper' },
+              cases.map((entry) => {
+                const on = entry.id === current;
+                const tag = !entry.unlocked ? '未开启 · 先解开前一段'
+                  : on ? COPY.current
+                    : entry.finished ? '已结案'
+                      : entry.started ? '调查中' : '尚未开始';
+                return h('button', {
+                  type: 'button',
+                  key: entry.id,
+                  className: 'drp-casecard',
+                  'data-on': on ? '1' : '0',
+                  disabled: busy || (!entry.unlocked && !on),
+                  onClick: () => { if (!on) onPick(entry.id); },
+                },
+                  h('span', { className: 'drp-casecardep' }, entry.episode || '案件'),
+                  h('span', { className: 'drp-casecardtitle drp-serif' }, entry.title),
+                  entry.subtitle ? h('span', { className: 'drp-casecardsub' }, entry.subtitle) : null,
+                  h('span', { className: 'drp-casecardtag' }, tag),
+                );
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+
     function Panel(props) {
       const sid = (props && typeof props.sessionId === 'string' && props.sessionId)
         ? props.sessionId
@@ -2086,6 +2173,12 @@ window.__ModuleLoader__.load({
 
       const start = () => run(async () => {
         await post('start', {});
+        clearLayers();
+        await refresh();
+      });
+
+      const pickCase = (caseId) => run(async () => {
+        await post('case.select', { caseId });
         clearLayers();
         await refresh();
       });
@@ -2208,7 +2301,14 @@ window.__ModuleLoader__.load({
 
       if (state.finished) {
         return h('div', { className: 'drp-root' }, h(Style),
-          h(EndingView, { state, onRestart: newSave, onOpenSaves: () => setSheet('saves'), busy }),
+          h(EndingView, {
+            state,
+            onRestart: newSave,
+            onOpenSaves: () => setSheet('saves'),
+            nextCase: state.nextCase || null,
+            onNextCase: (id) => pickCase(id),
+            busy,
+          }),
           sheet === 'saves'
             ? h(SaveSheet, {
                 state,
@@ -2236,6 +2336,7 @@ window.__ModuleLoader__.load({
           onOpenMe: () => setSheet('brief'),
           onSearch: () => setSheet('search'),
           onAccuse: () => setSheet('accuse'),
+          onCasePick: pickCase,
           recent,
           pending: state.pending || null,
           onGoTo: (id) => {
@@ -2268,6 +2369,14 @@ window.__ModuleLoader__.load({
                 className: 'drp-noteitem',
                 onClick: fullscreen,
               }, COPY.fullscreen),
+              h('button', {
+                type: 'button',
+                className: 'drp-noteitem',
+                onClick: () => {
+                  setMenuOpen(false);
+                  setSheet('cases');
+                },
+              }, COPY.case_switch),
             )
           : null,
 
@@ -2312,6 +2421,10 @@ window.__ModuleLoader__.load({
               onNew: newSave,
               onDelete: deleteSaveById,
             })
+          : null,
+
+        sheet === 'cases'
+          ? h(CaseSheet, { state, busy, onClose: () => setSheet(null), onPick: pickCase })
           : null,
 
         sheet === 'accuse'
@@ -2390,7 +2503,7 @@ window.__ModuleLoader__.load({
         window.__DETECTIVE_RPG_HOOK__({
           Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
-          NotebookSheet,
+          NotebookSheet, CaseSheet,
         });
       } catch (error) {
         /* the seam must never break the plugin */

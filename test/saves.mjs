@@ -72,20 +72,20 @@ state.updateGame('session-a', 'tingyun', (game) => {
 });
 assert.equal(state.activeGame('session-a', 'tingyun').clues.length, 1, 'write lands in the active save');
 
-state.switchSave('session-a', 's1');
+state.switchSave('session-a', 'tingyun', 's1');
 const back = state.activeGame('session-a', 'tingyun');
 assert.equal(back.id, 's1');
 assert.deepEqual(back.clues, ['c_oil'], 'the first save was untouched by the second');
 
 /* ------------------------------------------------------------------- delete */
 
-state.deleteSave('session-a', 's1');
+state.deleteSave('session-a', 'tingyun', 's1');
 const remaining = state.listSaves('session-a', 'tingyun');
 assert.equal(remaining.length, 1);
 assert.equal(remaining[0].id, 's2');
 assert.equal(state.activeGame('session-a', 'tingyun').id, 's2', 'the survivor becomes active after deleting the active save');
 
-state.deleteSave('session-a', 's2');
+state.deleteSave('session-a', 'tingyun', 's2');
 assert.equal(state.activeGame('session-a', 'tingyun'), null);
 assert.equal(state.listSaves('session-a', 'tingyun').length, 0);
 assert.equal(state.createSave('session-a', 'tingyun').id, 's3', 'numbers keep climbing after everything is deleted');
@@ -96,6 +96,17 @@ state.createSave('session-b', 'tingyun');
 assert.equal(state.listSaves('session-a', 'tingyun').length, 1);
 assert.equal(state.listSaves('session-b', 'tingyun').length, 1);
 assert.equal(state.activeGame('session-a', 'tingyun').id, 's3');
+
+/* -------------------------------------------- each case keeps its own saves */
+
+const secondCase = state.createSave('session-a', 'tingyun2');
+assert.equal(secondCase.id, 's1', 'a new case starts its own numbering');
+assert.equal(state.listSaves('session-a', 'tingyun2').length, 1);
+assert.equal(state.listSaves('session-a', 'tingyun').length, 1);
+assert.equal(state.activeGame('session-a', 'tingyun').id, 's3', 'the first case is untouched');
+state.updateGame('session-a', 'tingyun2', (game) => { game.clues.push('c2_wound'); });
+assert.deepEqual(state.activeGame('session-a', 'tingyun').clues, [], 'clues stay in their own case');
+assert.deepEqual(state.activeGame('session-a', 'tingyun2').clues, ['c2_wound']);
 
 const onDisk = JSON.parse(readFileSync(FILE, 'utf8'));
 assert.equal(onDisk.version, 2, 'the file is written in the save-slot shape');

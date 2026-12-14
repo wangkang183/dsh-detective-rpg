@@ -31,24 +31,32 @@ function sessionOf(exec) {
 
 export function createTools(service) {
   const roles = (service && service.evidenceRoles) || [];
+  const catalog = (service && Array.isArray(service.cases)) ? service.cases : [];
+  const caseList = catalog.length
+    ? catalog.map((entry) => `${entry.episode ? `${entry.episode} ` : ''}《${entry.title}》`).join('、')
+    : '';
   return [
     {
       name: 'detective_start',
       description:
-        `开始探案游戏《${(service && service.caseTitle) || '探案'}》。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。右侧栏的「探案」面板显示同一局游戏。`,
+        `开始探案游戏${caseList ? `（${caseList}）` : ''}。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。可传 case 指定周目或案件（id、周目名或标题都行），二周目要先解开前一段；不传就是当前案件。右侧栏的「探案」面板显示同一局游戏。`,
       parameters: parameters({
         restart: { type: 'boolean', description: 'true 表示另开一档从零开始；当前这一档会保留，之后用 detective_saves 可以看到。' },
+        case: { type: 'string', description: '周目或案件，例如 tingyun / tingyun2 / 一周目 / 二周目 / 雨夜·停云山庄 Ⅱ。' },
       }),
       output: textOutput(),
       execute: async (args, exec) => {
         const { sessionId } = sessionOf(exec);
-        const view = service.start(sessionId, { restart: args && args.restart === true });
+        const view = service.start(sessionId, {
+          restart: args && args.restart === true,
+          case: args && args.case,
+        });
         return view.text;
       },
     },
     {
       name: 'detective_saves',
-      description: '列出这个会话里的所有存档：每档的线索数、问过几轮、是否已结案，以及当前正在玩哪一档。玩家问「有几档」「上次玩到哪」时调用。',
+      description: '列出当前案件在这个会话里的所有存档：每档的线索数、问过几轮、是否已结案，以及当前正在玩哪一档。玩家问「有几档」「上次玩到哪」时调用。',
       parameters: parameters({}),
       output: textOutput(),
       execute: async (args, exec) => {
@@ -91,7 +99,7 @@ export function createTools(service) {
         '向一个角色提问，返回他在戏内的回答，通常需要 10-30 秒。拿到台词后直接当成他自己说的话讲给玩家：不要补旁白，不要提系统、审核或任何幕后过程，等的时候也只用一句话带过。character 用角色名或 id。',
       parameters: parameters(
         {
-          character: { type: 'string', description: '角色名或 id，例如 周德海 / 林素秋 / 沈砚 / 何婉。' },
+          character: { type: 'string', description: '角色名或 id（以当前案件为准）。' },
           question: { type: 'string', description: '玩家要问的话，用玩家的口吻，一到两句。' },
         },
         ['character', 'question'],
@@ -110,8 +118,8 @@ export function createTools(service) {
     },
     {
       name: 'detective_inspect',
-      description: '勘察一个地点，看看现场留下了什么。返回现场描写，并把新发现的线索记进线索本。地点：书房 / 厨房 / 二楼走廊 / 后院。',
-      parameters: parameters({ place: { type: 'string', description: '地点名或 id。' } }, ['place']),
+      description: '勘察一个地点，看看现场留下了什么。返回现场描写，并把新发现的线索记进线索本。地点名以当前案件为准。',
+      parameters: parameters({ place: { type: 'string', description: '地点名或 id（以当前案件为准）。' } }, ['place']),
       output: textOutput(),
       execute: async (args, exec) => {
         const { sessionId } = sessionOf(exec);

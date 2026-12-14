@@ -1,6 +1,6 @@
 # 探案角色扮演 · DSH 插件
 
-一个沉浸式探案游戏：雨夜、封山的山庄、上锁的书房、四个各怀心事的人。右侧栏是一个场景式面板，也可以完全在对话里玩。
+一个沉浸式探案游戏：雨夜、封山的山庄、四个各怀心事的人。右侧栏是一个场景式面板，也可以完全在对话里玩。现在有两段故事：**一周目**《雨夜·停云山庄》（主人死在书房），**二周目**《雨夜·停云山庄 Ⅱ》（同一个雨夜，倒在厨房里的换成了管家）——解开一周目后开启。
 
 每个角色由**一对 DSH 子代理**驱动——一个审核玩家的问题该不该由他回答，一个扮演他作答，再由审核代理逐句检查泄密、出戏、编造，通过后才交给玩家。真相只存在于审核代理手里，扮演代理读不到，所以它泄不了不该泄的东西。
 
@@ -10,7 +10,7 @@
 - 一个带右侧栏的 profile（Web / Desktop 都行）
 - 自己的模型路由可用（游戏里的问话和搜证都用**你自己配置的模型**，插件不额外收费、不需要额外的密钥）
 
-插件本身**不需要联网**：案件、美术（22 张 WebP）、对话提示词都在包里，装好即可玩。第一次打开面板时用当前对话的模型跑一轮，之后每句话 10–30 秒。
+插件本身**不需要联网**：案件、美术（41 张 WebP）、对话提示词都在包里，装好即可玩。第一次打开面板时用当前对话的模型跑一轮，之后每句话 10–30 秒。
 
 ## 安装
 
@@ -32,17 +32,18 @@
 - **指认凶手**：选人，把证据按「手法 / 不在场 / 动机」三格摆好，当面对质。三格各自对上才结案；不对的话他不认、也不告诉你错在哪——只烧掉大半夜。整晚最多三次机会，天亮则悬案。
 - **角色会主动来找你**：进度到某个点，有人会在场景上出现提示，走过去他已经在那儿了。
 - **多存档**：右上角 `⋯` → 存档。多个档互不影响，可以随时新开一档从零开始。
+- **二周目**：开场页可以在「一周目 / 二周目」之间切；玩的时候右上角 `⋯` →「换一桩案子」。二周目解开一周目后解锁，每桩案子有自己的存档，互不覆盖；结局页也会出现「进入二周目」。对话里 `detective_start` 传 `case`（如 `tingyun2` / `二周目`）也能切。
 
 对话里也能玩：`detective_start`、`detective_talk`、`detective_inspect`、`detective_search`、`detective_accuse`、`detective_status`、`detective_saves`。
 
 ## 数据
 
-`$DSH_HOME/storages/detective-rpg/games.json`，按会话分开，每个会话里多个存档。删掉这个文件就等于全部重来。
+`$DSH_HOME/storages/detective-rpg/games.json`，按「会话 + 案件」分开，每桩案子各自多个存档。删掉这个文件就等于全部重来。
 
 ## 愿意自己改的话
 
-- 案件在 `cases/*.json`（真相、人物、线索、地点、主动事件、结局）。
+- 案件在 `cases/*.json`（真相、人物、线索、地点、主动事件、结局）；两桩案子各一份，`episode / order / unlockedBy / next` 决定周目顺序和解锁。
 - 美术提示词在 `scripts/art-prompts.mjs`；`gen-art.mjs` 用火山方舟 Seedream 出图，`cutout-art.mjs` 把绿幕抠成透明 WebP，`compress-art.mjs` 压到目标体积。仓库里已带成品图，**不重跑也能玩**。重跑需要自己的 `ARK_API_KEY`（写进 `.art-key`，已在 `.gitignore`）。
-- 测试：`node test/confront.mjs`、`node test/saves.mjs`、`node test/timeline.mjs`、`node test/render.mjs`（纯 Node，无依赖）。
+- 测试：`node test/confront.mjs`、`node test/saves.mjs`、`node test/timeline.mjs`、`node test/cases.mjs`、`node test/host.mjs`、`node test/render.mjs`（纯 Node，无依赖）。
 
 完整的机制、配置项与限制见 [docs/DETAIL.md](docs/DETAIL.md)。
