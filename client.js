@@ -165,7 +165,7 @@ window.__ModuleLoader__.load({
       confront_turned: '他的反应',
       search: '搜集证据',
       search_hint: '写下你的推理：谁、在哪、为什么。越具体越容易翻出东西，空泛的猜测不会有收获。',
-      search_placeholder: '例：汤中途离过火，而管家说他整晚都在厨房。如果他九点五十离开过，灶台边、抹布下面或者垃圾里应该留下痕迹。',
+      search_placeholder: '',
       search_go: '去搜',
       search_too_short: '至少写一句完整的推理。',
       search_found: '找到一样东西',
