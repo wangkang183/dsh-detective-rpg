@@ -307,6 +307,7 @@ function createService({ config, data, runs, errors, art }) {
         clues: [],
         clueSlots: (data.clues || []).map(() => ({ found: false })),
         talks: {},
+        timeline: [],
         audit: [],
         finished: null,
       };
@@ -362,6 +363,32 @@ function createService({ config, data, runs, errors, art }) {
       clues,
       clueSlots,
       notes: game.notes,
+      timeline: (() => {
+        const rows = Array.isArray(data.timeline) ? data.timeline : [];
+        const out = [];
+        for (const row of rows) {
+          if (!row || typeof row !== 'object') continue;
+          let visible = Boolean(row.base);
+          if (!visible && row.clue) visible = (game.clues || []).includes(row.clue);
+          if (!visible && row.talk) {
+            const turns = (game.talks || {})[row.talk];
+            visible = Array.isArray(turns) && turns.length > 0;
+          }
+          if (!visible) continue;
+          const who = row.who ? (data.characters || []).find((character) => character.id === row.who) : null;
+          out.push({
+            id: row.id || `${row.at || ''}-${out.length}`,
+            at: row.at || '',
+            sort: Number(row.sort) || 0,
+            kind: row.kind || 'fact',
+            who: row.who || null,
+            name: who ? who.name : '',
+            text: row.text || '',
+          });
+        }
+        out.sort((a, b) => a.sort - b.sort || String(a.at).localeCompare(String(b.at)));
+        return out;
+      })(),
       pending: game.initiatives.pending,
       clock: game.clock || 0,
       dawn: DAWN,

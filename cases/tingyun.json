@@ -266,6 +266,16 @@
     { "id": "c_debt", "title": "沈砚的债", "text": "沈砚欠了外面一笔钱，二十点因为钱和养父吵过。他说「缺钱不等于杀人」。", "source": "沈砚" },
     { "id": "c_fire", "title": "1998 年青山路七号", "text": "那栋老宅当年起火，三口人没出来。调查结论是电线老化。何婉知道那不是实话——有人做了伪证，而房子在火灾前刚刚加过保额。", "source": "何婉" }
   ],
+  "timeline": [
+    { "id": "t_debt", "at": "20:00", "sort": 1200, "who": "shen", "kind": "claim", "text": "因为钱和养父吵了一架。他承认缺钱，但说「缺钱不等于杀人」。", "clue": "c_debt" },
+    { "id": "t_quarrel", "at": "21:30", "sort": 1290, "who": "lin", "kind": "fact", "text": "在书房与沈柏舟争执，声音大到走廊都听得见，还说了一句「你会后悔的」。", "clue": "c_quarrel" },
+    { "id": "t_soup", "at": "21:40", "sort": 1300, "who": null, "kind": "fact", "text": "老鸭汤中途离火至少二十分钟。", "clue": "c_oil" },
+    { "id": "t_zhou", "at": "21:40", "sort": 1301, "who": "zhou", "kind": "claim", "text": "「汤一直在火上炖着，我一步没离开厨房。」", "clue": "c_oil" },
+    { "id": "t_shen_room", "at": "21:50", "sort": 1305, "who": "shen", "kind": "claim", "text": "「我在自己房间。」", "talk": "shen" },
+    { "id": "t_steps", "at": "21:50", "sort": 1306, "who": "shen", "kind": "claim", "text": "在卧室里听见走廊上有很轻的脚步——不像皮鞋。", "clue": "c_steps" },
+    { "id": "t_wound", "at": "21:50", "sort": 1310, "who": null, "kind": "fact", "text": "后脑一击致命。法医推断的死亡时间窗口：21:50 到 22:05。", "clue": "c_wound" },
+    { "id": "t_door", "at": "22:10", "sort": 1330, "who": null, "kind": "event", "text": "周德海撞开书房门：沈柏舟死了，门从里面反锁，窗从里面插死。", "base": true }
+  ],
   "solution": {
     "culprit": "zhou",
     "keyClues": ["c_scratch", "c_oil", "c_fire"],

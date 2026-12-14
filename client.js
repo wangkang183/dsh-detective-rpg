@@ -108,6 +108,12 @@ window.__ModuleLoader__.load({
       start: '走进山庄',
       loading: '正在推开门…',
       casebook: '卷宗',
+      tab_time: '时间线',
+      timeline_empty: '时间还是一片空白。问话、勘察、搜证——每知道一件事，它就会落到这条轴上。',
+      tl_claim: '口供',
+      tl_fact: '物证',
+      tl_event: '事件',
+      tl_scene: '现场',
       notebook: '笔记',
       empty_notes: '还没有记下什么。看对话或线索时，点「记」就会抄到这一页。',
       note_add: '记',
@@ -613,6 +619,32 @@ window.__ModuleLoader__.load({
         font-family:ui-serif,'Songti SC',serif;}
       .drp-fileempty{padding:34px 22px;text-align:center;font-size:11.5px;line-height:1.9;
         color:#6a5f4e;font-family:ui-serif,'Songti SC',serif;}
+      /* ---- timeline board: one axis, claims above facts ------------------- */
+      .drp-timeline{padding:14px 14px 22px;}
+      .drp-tllegend{display:flex;gap:12px;align-items:center;padding:0 2px 12px;
+        font-size:10px;letter-spacing:.14em;color:#6a5f4e;}
+      .drp-tlkey{display:inline-flex;align-items:center;gap:5px;}
+      .drp-tlkey:before{content:'';width:6px;height:6px;border-radius:50%;}
+      .drp-tlkey[data-kind="claim"]:before{background:transparent;border:1px solid #6a5f4e;}
+      .drp-tlkey[data-kind="fact"]:before{background:#a8342a;}
+      .drp-tlkey[data-kind="event"]:before{background:#2b251e;}
+      .drp-tlrow{display:grid;grid-template-columns:46px 12px 1fr;column-gap:6px;}
+      .drp-tltime{font-family:ui-monospace,'SFMono-Regular',Consolas,monospace;font-size:10px;
+        letter-spacing:.02em;color:#6a5f4e;text-align:right;padding-top:4px;white-space:nowrap;}
+      .drp-tlaxis{position:relative;display:flex;justify-content:center;}
+      .drp-tlaxis:before{content:'';position:absolute;top:0;bottom:0;width:1px;background:rgba(60,50,38,.25);}
+      .drp-tlrows .drp-tlrow:first-child .drp-tlaxis:before{top:9px;}
+      .drp-tlrows .drp-tlrow:last-child .drp-tlaxis:before{bottom:calc(100% - 11px);}
+      .drp-tlaxis:after{content:'';position:relative;margin-top:5px;width:7px;height:7px;border-radius:50%;
+        background:#2b251e;box-shadow:0 0 0 2px #f7f1e4;z-index:1;}
+      .drp-tlrow[data-kind="claim"] .drp-tlaxis:after{background:#f7f1e4;border:1px solid #6a5f4e;}
+      .drp-tlrow[data-kind="fact"] .drp-tlaxis:after{background:#a8342a;}
+      .drp-tlbody{padding:0 0 14px;}
+      .drp-tlwho{display:block;font-size:10px;letter-spacing:.14em;color:#6a5f4e;margin-bottom:2px;}
+      .drp-tlwho[data-kind="fact"]{color:#a8342a;}
+      .drp-tltext{display:block;font-family:ui-serif,'Songti SC',serif;font-size:12px;line-height:1.7;
+        color:#2b251e;white-space:pre-wrap;word-break:break-word;}
+      .drp-tlrow[data-kind="claim"] .drp-tltext{font-style:italic;color:#463c2e;}
       .drp-printsheet{position:absolute;inset:0;z-index:3;background:rgba(6,8,10,.5);
         -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);padding:22px 18px;
         display:flex;align-items:center;justify-content:center;}
@@ -1244,6 +1276,31 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function TimelineTab({ state }) {
+      const rows = state.timeline || [];
+      if (!rows.length) return h('div', { className: 'drp-fileempty' }, COPY.timeline_empty);
+      return h('div', { className: 'drp-timeline' },
+        h('div', { className: 'drp-tllegend' },
+          h('span', { className: 'drp-tlkey', 'data-kind': 'claim' }, COPY.tl_claim),
+          h('span', { className: 'drp-tlkey', 'data-kind': 'fact' }, COPY.tl_fact),
+          h('span', { className: 'drp-tlkey', 'data-kind': 'event' }, COPY.tl_event),
+        ),
+        h('div', { className: 'drp-tlrows' },
+          rows.map((row) =>
+            h('div', { className: 'drp-tlrow', key: row.id, 'data-kind': row.kind },
+              h('div', { className: 'drp-tltime' }, row.at),
+              h('div', { className: 'drp-tlaxis' }),
+              h('div', { className: 'drp-tlbody' },
+                h('span', { className: 'drp-tlwho', 'data-kind': row.kind },
+                  row.name || (row.kind === 'claim' ? COPY.tl_claim : COPY.tl_scene)),
+                h('span', { className: 'drp-tltext' }, row.text),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     function CasebookSheet({ state, onClose, onInspect, onAccuse, onNoteClue, busy }) {
       const [tab, setTab] = useState('clues');
       const [detail, setDetail] = useState(null);
@@ -1251,6 +1308,7 @@ window.__ModuleLoader__.load({
         { id: 'clues', label: COPY.tab_clues },
         { id: 'places', label: COPY.tab_places },
         { id: 'records', label: COPY.tab_records },
+        { id: 'time', label: COPY.tab_time },
       ];
       const progress = state.progress || { cluesFound: 0, cluesTotal: 0, asked: 0 };
       return h(
@@ -1282,7 +1340,9 @@ window.__ModuleLoader__.load({
               ? h(CluesTab, { state, onOpenClue: setDetail })
               : tab === 'places'
                 ? h(PlacesTab, { state, onInspect, busy })
-                : h(RecordsTab, { state }),
+                : tab === 'records'
+                  ? h(RecordsTab, { state })
+                  : h(TimelineTab, { state }),
           ),
           h('div', { className: 'drp-filefoot' },
             h('button', {
@@ -2179,7 +2239,7 @@ window.__ModuleLoader__.load({
     if (typeof window !== 'undefined' && typeof window.__DETECTIVE_RPG_HOOK__ === 'function') {
       try {
         window.__DETECTIVE_RPG_HOOK__({
-          Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab,
+          Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
           NotebookSheet, Sheet,
         });

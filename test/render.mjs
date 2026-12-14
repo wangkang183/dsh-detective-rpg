@@ -205,6 +205,11 @@ function state(patch) {
     clockLabel: '00:00',
     excluded: [],
     lastConfrontation: null,
+    timeline: [
+      { id: 't_debt', at: '20:00', sort: 1200, kind: 'claim', who: 'shen', name: '沈砚', text: '因为钱和养父吵了一架。他承认缺钱，但说「缺钱不等于杀人」。' },
+      { id: 't_quarrel', at: '21:30', sort: 1290, kind: 'fact', who: 'lin', name: '林素秋', text: '在书房与沈柏舟争执，声音大到走廊都听得见。' },
+      { id: 't_door', at: '22:10', sort: 1330, kind: 'event', who: null, name: '', text: '周德海撞开书房门：沈柏舟死了，门从里面反锁。' },
+    ],
     notes: [
       { id: 'n1', text: '（他把布叠好，搁在桌角）\n我确实没离开过灶台。', source: '周德海', at: '2026-12-14T03:00:00.000Z' },
       { id: 'n2', text: '结膜的汤：汤中途离过火。', source: '厨房', at: '2026-12-14T02:00:00.000Z' },
@@ -387,6 +392,8 @@ render('SceneSheet', registered.SceneSheet, {
   onClose: () => {},
 });
 render('Confront', registered.ConfrontSheet, { state: S, onClose: () => {}, onSubmit: () => {}, busy: false });
+render('Timeline', registered.TimelineTab, { state: S });
+render('Timeline(empty)', registered.TimelineTab, { state: state({ timeline: [] }) });
 render('Confront(excl)', registered.ConfrontSheet, {
   state: state({ excluded: ['lin'] }),
   onClose: () => {},
