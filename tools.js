@@ -68,7 +68,7 @@ export function createTools(service) {
     {
       name: 'detective_start',
       description:
-        '开始探案游戏《雨夜·停云山庄》。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。右侧栏的「探案」面板显示同一局游戏。',
+        `开始探案游戏《${(service && service.caseTitle) || '探案'}》。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。右侧栏的「探案」面板显示同一局游戏。`,
       parameters: parameters({
         restart: { type: 'boolean', description: 'true 表示另开一档从零开始；当前这一档会保留，之后用 detective_saves 可以看到。' },
       }),

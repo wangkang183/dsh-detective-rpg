@@ -20,17 +20,17 @@ window.__ModuleLoader__.load({
     const KIND = 'detective-rpg';
     const ROUTE = '/detective-rpg/api';
     const POLL_MS = 900;
+    /** Idle refresh so a question asked through the chat tools shows up here too. */
+    const IDLE_POLL_MS = 2500;
 
     let clientCtx = null;
-    /** The slot passes its own Session id; the mounted-session read is a fallback. */
-    let knownSessionId = '';
     /** Lines already typewritten once, by their timestamp. */
     const typed = new Set();
 
     /* ------------------------------------------------------------------ api */
 
-    function sessionId() {
-      if (knownSessionId) return knownSessionId;
+    /** The slot passes its own Session id; the mounted-session read is a fallback. */
+    function fallbackSessionId() {
       try {
         const mounted = clientCtx && clientCtx.sidebarRight && clientCtx.sidebarRight.mounted;
         const id = mounted && typeof mounted.getSnapshot === 'function' ? mounted.getSnapshot() : undefined;
@@ -40,11 +40,11 @@ window.__ModuleLoader__.load({
       }
     }
 
-    async function post(op, body) {
+    async function request(op, body, sid) {
       const response = await fetch(ROUTE, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-detective-rpg': '1' },
-        body: JSON.stringify({ op, sessionId: sessionId(), ...(body || {}) }),
+        body: JSON.stringify({ op, sessionId: sid || '', ...(body || {}) }),
       });
       const payload = await safeJson(response);
       if (!response.ok || !payload || payload.ok !== true) {
@@ -55,8 +55,8 @@ window.__ModuleLoader__.load({
       return payload;
     }
 
-    async function readState() {
-      const response = await fetch(`${ROUTE}?op=state&sessionId=${encodeURIComponent(sessionId())}`, {
+    async function readState(sid) {
+      const response = await fetch(`${ROUTE}?op=state&sessionId=${encodeURIComponent(sid || '')}`, {
         headers: { accept: 'application/json' },
       });
       const payload = await safeJson(response);
@@ -855,14 +855,19 @@ window.__ModuleLoader__.load({
 
     /* --------------------------------------------------------------- the game */
 
-    function useGame() {
+    function useGame(sid) {
       const [state, setState] = useState(null);
       const [error, setError] = useState(null);
       const [loading, setLoading] = useState(true);
 
       const refresh = useCallback(async () => {
+        if (!sid) {
+          setState(null);
+          setLoading(false);
+          return null;
+        }
         try {
-          const next = await readState();
+          const next = await readState(sid);
           setState(next);
           setError(null);
           return next;
@@ -872,26 +877,36 @@ window.__ModuleLoader__.load({
         } finally {
           setLoading(false);
         }
-      }, []);
+      }, [sid]);
 
+      // A different conversation is a different game: drop the old view first,
+      // so switching sessions never shows the previous case for a moment.
       useEffect(() => {
+        setState(null);
+        setLoading(true);
         void refresh();
       }, [refresh]);
 
       const runActive = Boolean(state && state.run && state.run.active);
       useEffect(() => {
-        if (!runActive) return undefined;
-        const timer = setInterval(() => {
+        const tick = () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
           void refresh();
-        }, POLL_MS);
+        };
+        const timer = setInterval(() => {
+          tick();
+        }, runActive ? POLL_MS : IDLE_POLL_MS);
         return () => clearInterval(timer);
       }, [runActive, refresh]);
 
-      const wasActive = useRef(false);
       useEffect(() => {
-        if (wasActive.current && !runActive) void refresh();
-        wasActive.current = runActive;
-      }, [runActive, refresh]);
+        if (typeof window === 'undefined') return undefined;
+        const onFocus = () => {
+          void refresh();
+        };
+        window.addEventListener('focus', onFocus);
+        return () => window.removeEventListener('focus', onFocus);
+      }, [refresh]);
 
       return { state, error, setError, loading, refresh };
     }
@@ -1896,8 +1911,11 @@ window.__ModuleLoader__.load({
     }
 
     function Panel(props) {
-      if (props && typeof props.sessionId === 'string' && props.sessionId) knownSessionId = props.sessionId;
-      const { state, error, setError, loading, refresh } = useGame();
+      const sid = (props && typeof props.sessionId === 'string' && props.sessionId)
+        ? props.sessionId
+        : fallbackSessionId();
+      const { state, error, setError, loading, refresh } = useGame(sid);
+      const post = useCallback((op, body) => request(op, body, sid), [sid]);
       const [busy, setBusy] = useState(false);
       const [menuOpen, setMenuOpen] = useState(false);
       const [sheet, setSheet] = useState(null);
@@ -1906,9 +1924,10 @@ window.__ModuleLoader__.load({
       const [sceneSheet, setSceneSheet] = useState(null);
       const [searchResult, setSearchResult] = useState(null);
       const [awaitingSearch, setAwaitingSearch] = useState(false);
+      const [searchBaseline, setSearchBaseline] = useState(null);
       const [confrontResult, setConfrontResult] = useState(null);
       const [awaitingConfront, setAwaitingConfront] = useState(false);
-      const prevRun = useRef(false);
+      const [confrontBaseline, setConfrontBaseline] = useState(null);
       const [seenAt, setSeenAt] = useState({});
       const [waiting] = useState(() => COPY.waiting[Math.floor(Math.random() * COPY.waiting.length)]);
 
@@ -1937,20 +1956,35 @@ window.__ModuleLoader__.load({
         }
       }, [setError]);
 
-      // Show the search outcome only for a search this panel started — an old
-      // result must not pop up every time the panel mounts.
+      // Show the outcome only for a run this panel started. Comparing against
+      // the baseline written at submit time (instead of watching run.active
+      // flip) also catches a run that starts and finishes between two polls.
       useEffect(() => {
-        const active = Boolean(state && state.run && state.run.active);
-        if (prevRun.current && !active && awaitingSearch && state && state.lastSearch) {
+        if (awaitingSearch && state && state.lastSearch && state.lastSearch.at !== searchBaseline) {
           setAwaitingSearch(false);
           setSearchResult(state.lastSearch);
         }
-        if (prevRun.current && !active && awaitingConfront && state && state.lastConfrontation) {
+        if (awaitingConfront && state && state.lastConfrontation
+          && state.lastConfrontation.at !== confrontBaseline) {
           setAwaitingConfront(false);
           setConfrontResult(state.lastConfrontation);
         }
-        prevRun.current = active;
-      }, [state, awaitingSearch, awaitingConfront]);
+      }, [state, awaitingSearch, awaitingConfront, searchBaseline, confrontBaseline]);
+
+      // A new conversation is a different game: drop every layer that belonged
+      // to the previous one instead of carrying an open sheet across.
+      useEffect(() => {
+        setSheet(null);
+        setProfileId(null);
+        setTalking(null);
+        setSceneSheet(null);
+        setMenuOpen(false);
+        setSearchResult(null);
+        setConfrontResult(null);
+        setAwaitingSearch(false);
+        setAwaitingConfront(false);
+        setSeenAt({});
+      }, [sid]);
 
       if (loading) {
         return h('div', { className: 'drp-root' }, h(Style), h('div', { className: 'drp-empty' }, COPY.loading));
@@ -1992,10 +2026,16 @@ window.__ModuleLoader__.load({
 
       const submitSearch = (analysis) => {
         setSheet(null);
+        setSearchBaseline(state && state.lastSearch ? state.lastSearch.at : null);
         setAwaitingSearch(true);
         void run(async () => {
-          await post('search', { analysis });
-          await refresh();
+          try {
+            await post('search', { analysis });
+            await refresh();
+          } catch (err) {
+            setAwaitingSearch(false);
+            throw err;
+          }
         });
       };
 
@@ -2011,10 +2051,16 @@ window.__ModuleLoader__.load({
 
       const submitConfront = (payload) => {
         setSheet(null);
+        setConfrontBaseline(state && state.lastConfrontation ? state.lastConfrontation.at : null);
         setAwaitingConfront(true);
         void run(async () => {
-          await post('confront', payload);
-          await refresh();
+          try {
+            await post('confront', payload);
+            await refresh();
+          } catch (err) {
+            setAwaitingConfront(false);
+            throw err;
+          }
         });
       };
 

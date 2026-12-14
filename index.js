@@ -185,6 +185,8 @@ function allInitiatives(data) {
 /** The first unfired beat whose conditions the current game satisfies. */
 function pickInitiative(data, game) {
   if (game.finished) return null;
+  // One callout at a time: don't overwrite a beat the player has not opened yet.
+  if (game.initiatives && game.initiatives.pending) return null;
   const fired = (game.initiatives && game.initiatives.fired) || {};
   const totalTalks = Object.values(game.talks || {}).reduce(
     (sum, turns) => sum + (turns || []).filter((turn) => turn.role === 'player').length,
@@ -484,7 +486,7 @@ function createService({ config, data, runs, errors, art }) {
 
   function status(sessionId) {
     const view = stateView(sessionId);
-    if (!view.started) return '还没有开局。调用 detective_start 开始《雨夜·停云山庄》。';
+    if (!view.started) return `还没有开局。调用 detective_start 开始《${data.title}》。`;
     const lines = [
       `已掌握线索 ${view.progress.cluesFound}/${view.progress.cluesTotal}，问过 ${view.progress.asked} 轮。`,
     ];
@@ -511,6 +513,7 @@ function createService({ config, data, runs, errors, art }) {
     if (runs.has(key)) throw coded('busy', '角色还在说话，稍等一下。');
     const game = currentGame(sessionId);
     if (!game) throw coded('not-started', '还没有开局，先调用 detective_start。');
+    if (game.finished) throw coded('finished', '这一局已经结案了。');
     const place = requirePlace(placeName);
     const first = !game.inspected.includes(place.id);
     let added = [];
@@ -578,6 +581,7 @@ function createService({ config, data, runs, errors, art }) {
     const presented = [];
     for (const entry of wanted) {
       const needle = text(entry, 60);
+      if (!needle) throw coded('bad-request', '证据里有一条是空的。');
       const clue = (data.clues || []).find(
         (item) => item.id === needle || item.title === needle,
       ) || (data.clues || []).find(
@@ -667,8 +671,9 @@ function createService({ config, data, runs, errors, art }) {
       else if (!ending) lines.push('', `离天亮还有 ${left} 分钟。`);
       if (verdict !== 'collapse' && correct && !sufficient) {
         const missing = keyClues.filter((id) => !presented.some((clue) => clue.id === id));
-        const clueIndex = new Map((data.clues || []).map((clue) => [clue.id, clue]));
-        lines.push(`他还咬得住的，是这几件没摆上桌：${missing.map((id) => (clueIndex.get(id) || {}).title || id).join('、')}。`);
+        // Say how many are missing, never which ones — naming them hands the
+        // player the answer key.
+        lines.push(`他还咬得住的，是 ${missing.length} 件没摆上桌的东西。`);
       }
       return {
         verdict, correct, sufficient, line: reaction.line, ending, left,
@@ -750,6 +755,9 @@ function createService({ config, data, runs, errors, art }) {
           degraded: result.degraded,
         });
         if (draft.audit.length > 40) draft.audit = draft.audit.slice(-40);
+        if (draft.initiatives.pending && draft.initiatives.pending.characterId === character.id) {
+          draft.initiatives.pending = null;
+        }
         const next = pickInitiative(data, draft);
         if (next) {
           applyInitiative(draft, next);
@@ -926,6 +934,7 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   return {
+    caseTitle: data.title,
     stateView,
     start,
     status,
