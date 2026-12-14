@@ -181,7 +181,8 @@ window.__ModuleLoader__.load({
       reset_confirm: '确定重开？进度会丢',
       saves: '存档',
       new_save: '新开一档',
-      no_saves: '还没有存档。',
+      no_saves: '还没有存档。新开一档，就会写在这里。',
+      save_hint: '新开一档会从零开始；旧的档原样留着。',
       current: '当前',
       delete: '删除',
       delete_confirm: '确认删除',
@@ -311,8 +312,6 @@ window.__ModuleLoader__.load({
       .drp-callout em{flex:0 0 auto;font-style:normal;font-size:9.5px;letter-spacing:.18em;
         color:#f0c07a;border:1px solid rgba(200,134,47,.6);border-radius:2px;padding:1px 4px;}
       .drp-callout span{flex:1 1 auto;min-width:0;font-size:11.5px;line-height:1.45;color:#f3eee5;}
-      .drp-saverow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--drp-hair);
-        padding:0 6px 0 0;}
       .drp-picks{display:flex;gap:6px;flex-wrap:wrap;}
       .drp-pick{appearance:none;border:1px solid var(--drp-hair);background:transparent;padding:0 0 4px;
         border-radius:2px;cursor:pointer;color:inherit;font:inherit;width:72px;text-align:center;}
@@ -334,22 +333,6 @@ window.__ModuleLoader__.load({
       .drp-evc{flex:0 0 auto;width:96px;}
       .drp-evc img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:2px;}
       .drp-evc span{display:block;font-size:10px;color:var(--dsw-alias-label-secondary);margin-top:3px;}
-      .drp-saverow.is-current{background:color-mix(in srgb,var(--drp-seal) 7%,transparent);}
-      .drp-savemain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;
-        border:0;background:transparent;color:inherit;font:inherit;text-align:left;
-        padding:12px 14px;cursor:pointer;}
-      .drp-savemain:hover{background:var(--drp-soft);}
-      .drp-saverow.is-current .drp-savemain{cursor:default;}
-      .drp-savemain b{font-size:13px;font-weight:700;font-family:ui-serif,'Songti SC',serif;}
-      .drp-savemain span{font-size:10.5px;letter-spacing:.04em;color:var(--dsw-alias-label-secondary);}
-      .drp-savemain em{font-style:normal;font-size:10px;letter-spacing:.1em;color:var(--drp-seal);}
-      .drp-saveacts{flex:0 0 auto;display:flex;align-items:center;gap:6px;}
-      .drp-savecur{font-size:9.5px;letter-spacing:.16em;color:var(--drp-seal);
-        border:1px solid color-mix(in srgb,var(--drp-seal) 45%,transparent);border-radius:2px;
-        padding:1px 4px;}
-      .drp-savedel{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);
-        font:inherit;font-size:10.5px;letter-spacing:.06em;padding:6px 8px;cursor:pointer;border-radius:2px;}
-      .drp-savedel:hover{background:var(--drp-soft);color:var(--drp-seal);}
       .drp-callgo{flex:0 0 auto;appearance:none;border:1px solid rgba(243,238,229,.45);
         background:transparent;color:#f3eee5;font:inherit;font-size:11px;letter-spacing:.1em;
         padding:4px 9px;border-radius:2px;cursor:pointer;}
@@ -614,6 +597,32 @@ window.__ModuleLoader__.load({
         font-family:ui-serif,'Songti SC',serif;}
       .drp-fileempty{padding:34px 22px;text-align:center;font-size:11.5px;line-height:1.9;
         color:#6a5f4e;font-family:ui-serif,'Songti SC',serif;}
+      /* ---- the save drawer: paper slips inside the same folder ----------- */
+      .drp-savepaper{padding:13px 13px 16px;}
+      .drp-savecard{position:relative;display:flex;align-items:stretch;margin-bottom:10px;
+        border:1px solid rgba(60,50,38,.22);border-radius:2px;background:#fbf6ea;
+        box-shadow:0 2px 7px rgba(50,42,30,.14);}
+      .drp-savecard[data-current="1"]{border-color:rgba(168,52,42,.5);
+        box-shadow:0 2px 7px rgba(50,42,30,.14),0 0 0 1px rgba(168,52,42,.18) inset;}
+      .drp-saveopen{flex:1 1 auto;min-width:0;display:block;text-align:left;border:0;
+        background:transparent;color:inherit;font:inherit;padding:11px 12px 12px;cursor:pointer;}
+      .drp-saveopen:hover{background:rgba(60,50,38,.05);}
+      .drp-saveopen:disabled{cursor:default;}
+      .drp-saveopen:disabled:hover{background:transparent;}
+      .drp-savetitle{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.06em;color:#241f19;}
+      .drp-savetag{font-style:normal;font-size:9.5px;font-weight:400;letter-spacing:.12em;color:#a8342a;
+        border:1px solid rgba(168,52,42,.5);border-radius:2px;padding:1px 5px;transform:rotate(-2deg);}
+      .drp-savemeta{display:block;margin-top:4px;font-size:11px;letter-spacing:.03em;color:#5a5044;}
+      .drp-savetime{display:block;margin-top:2px;font-size:10px;letter-spacing:.02em;color:#8a7d68;}
+      .drp-saveacts{flex:0 0 auto;display:flex;align-items:center;padding-right:7px;}
+      .drp-savedel{appearance:none;border:0;background:transparent;color:#8a7d68;font:inherit;font-size:10px;
+        letter-spacing:.06em;padding:5px 6px;border-radius:2px;cursor:pointer;}
+      .drp-savedel:hover{background:rgba(60,50,38,.07);color:#a8342a;}
+      .drp-savedel:disabled{opacity:.4;cursor:default;}
+      .drp-saveempty{padding:26px 16px;text-align:center;font-size:11.5px;line-height:1.9;
+        color:#6a5f4e;font-family:ui-serif,'Songti SC',serif;}
+      .drp-savefoot{justify-content:space-between;align-items:center;gap:10px;}
+      .drp-savehint{flex:1 1 auto;min-width:0;font-size:10px;line-height:1.5;letter-spacing:.03em;color:#8a7d68;}
       /* ---- timeline board: one axis, claims above facts ------------------- */
       .drp-timeline{padding:14px 14px 22px;}
       .drp-tllegend{display:flex;gap:12px;align-items:center;padding:0 2px 12px;
@@ -1834,50 +1843,113 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function endingShort(ending) {
+      return {
+        perfect: '已结案 · 真相',
+        unsolved: '已结案 · 悬案',
+        insufficient: '已结案 · 证据不足',
+        wrong: '已结案 · 指错了人',
+      }[ending] || '已结案';
+    }
+
+    /** "开始 今天 21:08 · 最后翻动 22:18" — the saved timestamps as a reader would say them. */
+    function saveWhen(save) {
+      const say = (iso) => {
+        if (!iso) return '';
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return '';
+        const pad = (value) => String(value).padStart(2, '0');
+        const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        const now = new Date();
+        const sameYear = date.getFullYear() === now.getFullYear();
+        const sameDay = sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+        if (sameDay) return `今天 ${hm}`;
+        return sameYear
+          ? `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${hm}`
+          : `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日 ${hm}`;
+      };
+      const start = say(save.startedAt);
+      const stop = say(save.updatedAt);
+      if (!start) return '';
+      return stop && stop !== start ? `开始 ${start} · 最后翻动 ${stop}` : `开始 ${start}`;
+    }
+
     function SaveSheet({ state, busy, onClose, onOpen, onNew, onDelete }) {
       const [confirm, setConfirm] = useState(null);
       const saves = state.saves || [];
       const total = (state.case && state.case.clueTotal) || 0;
-      return h('div', { className: 'drp-sheet' },
-        h('div', { className: 'drp-sheethead' },
-          h('span', { className: 'drp-sheetname drp-serif' }, COPY.saves),
-          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
-        ),
-        h('div', { className: 'drp-sheetbody' },
-          saves.length
-            ? saves.map((save) =>
-                h('div', { className: `drp-saverow${save.current ? ' is-current' : ''}`, key: save.id },
-                  h('button', {
-                    type: 'button',
-                    className: 'drp-savemain',
-                    disabled: busy || save.current,
-                    onClick: () => onOpen(save.id),
-                  },
-                  h('b', null, save.label),
-                  h('span', null, `${save.clues}/${total} 条线索 · 问过 ${save.asked} 轮`),
-                  save.finished ? h('em', null, '已结案') : null,
-                  ),
-                  h('div', { className: 'drp-saveacts' },
-                    save.current ? h('span', { className: 'drp-savecur' }, COPY.current) : null,
-                    h('button', {
-                      type: 'button',
-                      className: 'drp-savedel',
-                      onClick: () => {
-                        if (confirm === save.id) {
-                          setConfirm(null);
-                          onDelete(save.id);
-                          return;
-                        }
-                        setConfirm(save.id);
+      return h('div', { className: 'drp-sheet drp-dossier' },
+        h('div', { className: 'drp-folder' },
+          h('div', { className: 'drp-filehead' },
+            h('div', { className: 'drp-fileseal' }, '存', h('br'), '档'),
+            h('div', { className: 'drp-filetitle' },
+              h('h2', { className: 'drp-serif' }, COPY.saves),
+              h('span', null, '同一桩案子，可以有几份查法。'),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'drp-fileclose',
+              onClick: onClose,
+              title: COPY.collapse,
+            }, COPY.collapse),
+          ),
+          h('div', { className: 'drp-filebody' },
+            h('div', { className: 'drp-savepaper' },
+              saves.length
+                ? saves.map((save) => {
+                    const when = saveWhen(save);
+                    return h('div', {
+                      className: 'drp-savecard',
+                      key: save.id,
+                      'data-current': save.current ? '1' : '0',
+                    },
+                      h('button', {
+                        type: 'button',
+                        className: 'drp-saveopen',
+                        disabled: busy || save.current,
+                        onClick: () => onOpen(save.id),
                       },
-                    }, confirm === save.id ? COPY.delete_confirm : COPY.delete),
-                  ),
-                ),
-              )
-            : h('div', { className: 'drp-fileempty' }, COPY.no_saves),
-        ),
-        h('div', { className: 'drp-foot' },
-          h('button', { type: 'button', className: 'drp-btn primary', disabled: busy, onClick: onNew }, COPY.new_save),
+                        h('span', { className: 'drp-savetitle drp-serif' },
+                          save.label,
+                          save.current
+                            ? h('em', { className: 'drp-savetag' }, COPY.current)
+                            : save.finished
+                              ? h('em', { className: 'drp-savetag' }, endingShort(save.ending))
+                              : null,
+                        ),
+                        h('span', { className: 'drp-savemeta' },
+                          `${save.clues}/${total} 条线索 · 问过 ${save.asked} 轮`),
+                        when ? h('span', { className: 'drp-savetime' }, when) : null,
+                      ),
+                      h('div', { className: 'drp-saveacts' },
+                        h('button', {
+                          type: 'button',
+                          className: 'drp-savedel',
+                          disabled: busy,
+                          onClick: () => {
+                            if (confirm === save.id) {
+                              setConfirm(null);
+                              onDelete(save.id);
+                              return;
+                            }
+                            setConfirm(save.id);
+                          },
+                        }, confirm === save.id ? COPY.delete_confirm : COPY.delete),
+                      ),
+                    );
+                  })
+                : h('div', { className: 'drp-saveempty' }, COPY.no_saves),
+            ),
+          ),
+          h('div', { className: 'drp-filefoot drp-savefoot' },
+            h('span', { className: 'drp-savehint' }, COPY.save_hint),
+            h('button', {
+              type: 'button',
+              className: 'drp-stampbtn',
+              disabled: busy,
+              onClick: onNew,
+            }, COPY.new_save),
+          ),
         ),
       );
     }

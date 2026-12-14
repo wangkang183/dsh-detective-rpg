@@ -216,8 +216,14 @@ function state(patch) {
     ],
     saveId: 's2',
     saves: [
-      { id: 's2', label: '第 2 档', current: true, clues: 2, asked: 1, finished: false, ending: null },
-      { id: 's1', label: '第 1 档', current: false, clues: 11, asked: 8, finished: true, ending: 'perfect' },
+      {
+        id: 's2', label: '第 2 档', current: true, clues: 2, asked: 1, finished: false, ending: null,
+        startedAt: '2026-12-14T13:08:00.000Z', updatedAt: '2026-12-14T14:18:00.000Z',
+      },
+      {
+        id: 's1', label: '第 1 档', current: false, clues: 11, asked: 8, finished: true, ending: 'perfect',
+        startedAt: '2026-12-13T01:54:00.000Z', updatedAt: '2026-12-13T02:07:00.000Z',
+      },
     ],
     finished: null,
     error: null,
