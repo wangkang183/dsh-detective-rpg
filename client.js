@@ -1,0 +1,2235 @@
+/* Detective role-play — client half.
+ *
+ * A scene, not a form: the hall of the manor fills the panel, the four people
+ * stand along the top, the case file sits at the top left corner, and you are
+ * in the bottom right. Tapping anything opens a paper sheet over the scene.
+ *
+ * The Host owns the game (per session); this file only draws it and posts
+ * actions to /detective-rpg/api.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/detective-rpg',
+  factory(require) {
+    'use strict';
+
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    const TAB_ID = '@local/detective-rpg';
+    const KIND = 'detective-rpg';
+    const ROUTE = '/detective-rpg/api';
+    const POLL_MS = 900;
+
+    let clientCtx = null;
+    /** The slot passes its own Session id; the mounted-session read is a fallback. */
+    let knownSessionId = '';
+    /** Lines already typewritten once, by their timestamp. */
+    const typed = new Set();
+
+    /* ------------------------------------------------------------------ api */
+
+    function sessionId() {
+      if (knownSessionId) return knownSessionId;
+      try {
+        const mounted = clientCtx && clientCtx.sidebarRight && clientCtx.sidebarRight.mounted;
+        const id = mounted && typeof mounted.getSnapshot === 'function' ? mounted.getSnapshot() : undefined;
+        return typeof id === 'string' ? id : '';
+      } catch (error) {
+        return '';
+      }
+    }
+
+    async function post(op, body) {
+      const response = await fetch(ROUTE, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-detective-rpg': '1' },
+        body: JSON.stringify({ op, sessionId: sessionId(), ...(body || {}) }),
+      });
+      const payload = await safeJson(response);
+      if (!response.ok || !payload || payload.ok !== true) {
+        const error = new Error((payload && payload.message) || `请求失败（HTTP ${response.status}）`);
+        error.code = (payload && payload.code) || 'http';
+        throw error;
+      }
+      return payload;
+    }
+
+    async function readState() {
+      const response = await fetch(`${ROUTE}?op=state&sessionId=${encodeURIComponent(sessionId())}`, {
+        headers: { accept: 'application/json' },
+      });
+      const payload = await safeJson(response);
+      if (!response.ok || !payload || payload.ok !== true) {
+        throw new Error((payload && payload.message) || `读取失败（HTTP ${response.status}）`);
+      }
+      return payload.state;
+    }
+
+    async function safeJson(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function reducedMotion() {
+      try {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function clock(iso) {
+      if (!iso) return '';
+      try {
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return '';
+        const pad = (value) => String(value).padStart(2, '0');
+        return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      } catch (error) {
+        return '';
+      }
+    }
+
+    function seconds(ms) {
+      if (!ms || ms < 1000) return '<1s';
+      return `${Math.round(ms / 1000)}s`;
+    }
+
+    /* ------------------------------------------------------------------ copy */
+
+    const COPY = {
+      title: '探案',
+      guide: '一桩上锁书房里的谋杀，四个各怀心事的人',
+      intro_kicker: '私家侦探手记',
+      start: '走进山庄',
+      loading: '正在推开门…',
+      casebook: '卷宗',
+      notebook: '笔记',
+      empty_notes: '还没有记下什么。看对话或线索时，点「记」就会抄到这一页。',
+      note_add: '记',
+      note_clue: '记下这条',
+      note_erase: '擦掉',
+      note_saved: '已记下',
+      tab_clues: '线索',
+      tab_places: '现场',
+      tab_records: '记录',
+      empty_clues: '还没有线索。去现场看看，或者问问在场的人。',
+      locked: '未发现',
+      empty_places: '四处都可以看：书房、厨房、二楼走廊、后院。',
+      empty_records: '还没有问过话。',
+      inspect: '勘察',
+      inspected: '已勘察',
+      talk: '问话',
+      ask_placeholder: '你要问什么…',
+      send: '问',
+      back: '返回',
+      you: '你',
+      your_brief: '你的来意',
+      objective: '目标',
+      progress: (found, total, asked) => `线索 ${found}/${total} · 问过 ${asked} 轮`,
+      ask_count: (n) => `问过 ${n} 轮`,
+      clue_count: (n) => `${n} 条线索`,
+      not_asked: '还没问过',
+      gate_answer: '可以回答',
+      gate_deflect: '需要回避',
+      gate_refuse: '出戏提问',
+      approved: '通过',
+      rejected: '驳回',
+      fallback_note: '没有一版通过审核，他给了一句回避。',
+      degraded_note: '这一句的审核没有跑完，谨慎采信。',
+      new_clue: '新线索',
+      evidence: '证物',
+      ending_kicker: '结案',
+      solution: '复盘',
+      timeline: '当晚时间线',
+      again: '重新调查',
+      accuse: '指认凶手',
+      confront_title: '当面对质',
+      confront_pick: '指认谁',
+      confront_evidence: '摆出证据（1–3 条）',
+      confront_evidence_empty: '你还没有能拿出来的东西。',
+      confront_reasoning: '当面对他说的话（可留空）',
+      confront_reasoning_ph: '告诉他，你是怎么把这件事想通的。',
+      confront_go: '当面对质',
+      confront_need_evidence: '至少拿出一件证据',
+      confront_need_suspect: '先选一个人',
+      confront_excluded: '排除',
+      confront_clock: '离天亮',
+      confront_slip: '他顶了回去——你拿出来的东西还不足以把他钉死。',
+      confront_wrong: '他的不在场证明站得住，这条线断了。',
+      confront_collapse: '他没能再反驳。',
+      confront_turned: '他的反应',
+      search: '搜集证据',
+      search_hint: '写下你的推理：谁、在哪、为什么。越具体越容易翻出东西，空泛的猜测不会有收获。',
+      search_placeholder: '例：汤中途离过火，而管家说他整晚都在厨房。如果他九点五十离开过，灶台边、抹布下面或者垃圾里应该留下痕迹。',
+      search_go: '去搜',
+      search_too_short: '至少写一句完整的推理。',
+      search_found: '找到一样东西',
+      search_stuck: '换个角度再想：谁做了什么，留下了什么。',
+      search_running: ['你正在翻找', '你掀开了一块布', '你把手伸进灰里', '你蹲下来看地板缝'],
+      accuse_hint: '指认之后这一局就结束了。手上线索越全，结局越接近真相。',
+      suspect: '凶手是',
+      reasoning: '你的推理（可留空）',
+      confirm_accuse: '确认指认',
+      cancel: '取消',
+      reset: '重开这一局',
+      reset_confirm: '确定重开？进度会丢',
+      saves: '存档',
+      new_save: '新开一档',
+      no_saves: '还没有存档。',
+      current: '当前',
+      delete: '删除',
+      delete_confirm: '确认删除',
+      fullscreen: '放大',
+      menu: '更多',
+      collapse: '收起',
+      sealed: '真相',
+      unsolved: '悬案',
+      no_session: '先在一个会话里打开这个面板。',
+      error_prefix: '出错了：',
+      phase: {
+        gate: '没有立刻回答',
+        answer: '正在斟酌措辞',
+        audit: '停了一会儿',
+        revise: '换了个说法',
+      },
+      waiting: ['他正在斟酌措辞', '雨声盖住了他的话', '他抬眼看了你一下', '他把手在衣角上擦了擦'],
+    };
+
+    /* ----------------------------------------------------------------- styles */
+
+    const CSS = `
+      .drp-root{
+        --drp-seal:color-mix(in srgb,#b03a2e 84%,var(--dsw-alias-label-primary));
+        --drp-hair:color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);
+        --drp-soft:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);
+        --drp-ink:#f3eee5;
+        position:relative;display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;
+        color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);
+        font-family:ui-sans-serif,system-ui,'PingFang SC','Microsoft YaHei',sans-serif;
+      }
+      .drp-serif{font-family:ui-serif,'Songti SC','Noto Serif SC','Source Han Serif SC',Georgia,serif;}
+      .drp-kicker{font-size:10px;letter-spacing:.22em;color:var(--dsw-alias-label-secondary);text-transform:uppercase;}
+
+      /* ---- the scene ------------------------------------------------------ */
+      .drp-scene{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;background:#0c0e11;}
+      .drp-scenebg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+        object-position:50% 42%;display:block;}
+      .drp-scenegrad{position:absolute;inset:0;pointer-events:none;
+        background:
+          linear-gradient(180deg,rgba(6,8,10,.72) 0%,rgba(6,8,10,.4) 26%,rgba(6,8,10,.1) 58%,rgba(6,8,10,.82) 100%),
+          radial-gradient(120% 78% at 50% 42%,transparent 38%,rgba(6,8,10,.6) 100%);}
+      .drp-rain{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.5;
+        -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 60%,transparent 100%);
+        mask-image:linear-gradient(180deg,#000 0%,#000 60%,transparent 100%);}
+      .drp-rain i{position:absolute;top:-70px;width:1px;
+        background:linear-gradient(180deg,transparent,rgba(226,235,242,.55));
+        animation:drp-fall linear infinite;}
+      @keyframes drp-fall{from{transform:translateY(-40px)}to{transform:translateY(760px)}}
+
+      /* ---- corners -------------------------------------------------------- */
+      .drp-corner{position:absolute;display:flex;align-items:center;gap:7px;z-index:2;}
+      .drp-corner.tl{left:12px;top:12px;}
+      .drp-corner.tr{right:12px;top:12px;}
+      .drp-filebtn{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;
+        border:0;background:transparent;padding:0;cursor:pointer;
+        filter:drop-shadow(0 6px 16px rgba(0,0,0,.6));transition:transform .18s ease;}
+      .drp-filebtn:hover{transform:translateY(-2px) rotate(-1.5deg);}
+      .drp-filepic{width:62px;height:auto;display:block;}
+      .drp-filebtn.nb .drp-filepic{width:56px;}
+      .drp-filecap{font-size:11px;letter-spacing:.18em;color:rgba(243,238,229,.8);
+        text-shadow:0 1px 5px rgba(0,0,0,.9);}
+      .drp-filebtn .drp-badge{position:absolute;right:-3px;top:-5px;}
+      .drp-glass{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;
+        border:1px solid rgba(243,238,229,.24);border-radius:3px;background:rgba(10,12,15,.52);
+        color:var(--drp-ink);font:inherit;font-size:12px;letter-spacing:.1em;cursor:pointer;
+        -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+        transition:background .15s ease,border-color .15s ease;}
+      .drp-glass:hover{background:rgba(20,24,28,.72);border-color:rgba(243,238,229,.45);}
+      .drp-glass.icon{width:30px;padding:0;justify-content:center;font-size:14px;}
+      .drp-badge{min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:var(--drp-seal);
+        color:#fdf8f3;font-size:11px;line-height:15px;text-align:center;letter-spacing:0;}
+      /* Every compact control keeps its visual size but carries a 44px hit area
+         (evan-design: 触摸目标 ≥ 44px). */
+      .drp-iconbtn,.drp-glass,.drp-chip,.drp-tab,.drp-btn,.drp-filetab,.drp-fileclose,.drp-stampbtn{position:relative;}
+      .drp-iconbtn:after{content:'';position:absolute;inset:-10px;}
+      .drp-glass:after{content:'';position:absolute;inset:-7px -4px;}
+      .drp-chip:after{content:'';position:absolute;inset:-9px -3px;}
+      .drp-tab:after{content:'';position:absolute;inset:0 -8px -8px;}
+      .drp-btn:after{content:'';position:absolute;inset:-5px 0;}
+      .drp-filetab:after{content:'';position:absolute;inset:-11px -4px 0;}
+      .drp-fileclose:after{content:'';position:absolute;inset:-11px;}
+      .drp-stampbtn:after{content:'';position:absolute;inset:-7px -4px;}
+      .drp-root :focus-visible{outline:2px solid var(--drp-seal);outline-offset:2px;}
+      .drp-sheet.glass :focus-visible{outline-color:#f3eee5;}
+
+      /* ---- the cast ------------------------------------------------------- */
+      .drp-cast{position:absolute;left:0;right:0;top:104px;display:flex;justify-content:center;
+        gap:7px;padding:0 12px;z-index:1;}
+      .drp-castitem{flex:0 1 82px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;
+        border:0;background:transparent;padding:0;cursor:pointer;color:var(--drp-ink);}
+      .drp-castpic{position:relative;width:100%;aspect-ratio:3/4;border-radius:3px;overflow:hidden;
+        border:1px solid rgba(243,238,229,.26);background:rgba(12,14,17,.5);
+        box-shadow:0 8px 20px rgba(0,0,0,.45);
+        transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;}
+      .drp-castpic:after{content:'';position:absolute;inset:0;
+        background:linear-gradient(180deg,transparent 52%,rgba(6,8,10,.72));}
+      .drp-castpic img{width:100%;height:100%;object-fit:cover;object-position:50% 16%;display:block;}
+      .drp-castitem:hover .drp-castpic{transform:translateY(-3px);border-color:rgba(243,238,229,.6);
+        box-shadow:0 12px 26px rgba(0,0,0,.55);}
+      .drp-castitem[data-asked="1"] .drp-castpic{border-color:color-mix(in srgb,#b03a2e 70%,transparent);}
+      .drp-castitem[data-excluded="1"] .drp-castpic{filter:grayscale(1) brightness(.72);border-color:rgba(243,238,229,.16);}
+      .drp-castitem[data-excluded="1"] .drp-castname{color:rgba(243,238,229,.5);}
+      .drp-castexcl{position:absolute;left:4px;top:4px;z-index:1;font-size:10px;letter-spacing:.08em;
+        padding:1px 4px;border-radius:2px;background:rgba(6,8,10,.78);color:rgba(243,238,229,.6);
+        border:1px solid rgba(243,238,229,.22);}
+      .drp-castname{font-size:11px;letter-spacing:.06em;font-family:ui-serif,'Songti SC',serif;
+        text-shadow:0 1px 6px rgba(0,0,0,.8);white-space:nowrap;}
+      .drp-glyph{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
+        font-size:24px;color:rgba(243,238,229,.7);}
+      .drp-castrole{font-size:11px;letter-spacing:.08em;color:rgba(243,238,229,.62);
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
+        text-shadow:0 1px 4px rgba(0,0,0,.9);}
+      /* Asked-state must not rely on the red border alone. */
+      .drp-castmark{position:absolute;left:4px;top:4px;z-index:1;font-size:11px;letter-spacing:.04em;
+        padding:1px 4px;border-radius:2px;background:rgba(6,8,10,.74);color:#f3eee5;
+        border:1px solid rgba(243,238,229,.28);}
+      .drp-castfresh{position:absolute;right:4px;bottom:4px;z-index:1;font-size:10px;line-height:1.4;
+        padding:1px 4px;border-radius:2px;background:var(--drp-seal);color:#fdf8f3;letter-spacing:.04em;}
+      .drp-castcall{position:absolute;right:4px;bottom:4px;z-index:1;font-size:10px;line-height:1.4;
+        padding:1px 4px;border-radius:2px;background:#c8862f;color:#1a1410;letter-spacing:.06em;
+        font-weight:700;}
+      .drp-callout{position:absolute;left:12px;right:12px;bottom:152px;z-index:3;display:flex;
+        align-items:center;gap:9px;padding:8px 10px;border-radius:3px;background:rgba(10,12,15,.76);
+        border:1px solid rgba(200,134,47,.55);-webkit-backdrop-filter:blur(6px);
+        backdrop-filter:blur(6px);animation:drp-call .45s ease both;}
+      .drp-callout em{flex:0 0 auto;font-style:normal;font-size:9.5px;letter-spacing:.18em;
+        color:#f0c07a;border:1px solid rgba(200,134,47,.6);border-radius:2px;padding:1px 4px;}
+      .drp-callout span{flex:1 1 auto;min-width:0;font-size:11.5px;line-height:1.45;color:#f3eee5;}
+      .drp-saverow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--drp-hair);
+        padding:0 6px 0 0;}
+      .drp-picks{display:flex;gap:6px;flex-wrap:wrap;}
+      .drp-pick{appearance:none;border:1px solid var(--drp-hair);background:transparent;padding:0 0 4px;
+        border-radius:2px;cursor:pointer;color:inherit;font:inherit;width:72px;text-align:center;}
+      .drp-pick img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;object-position:50% 16%;}
+      .drp-pick span{display:block;font-size:10px;letter-spacing:.06em;margin-top:3px;}
+      .drp-pick[data-on="1"]{border-color:var(--drp-seal);box-shadow:0 0 0 1px var(--drp-seal) inset;}
+      .drp-evlist{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto;}
+      .drp-evitem{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--drp-hair);
+        background:transparent;color:inherit;font:inherit;text-align:left;padding:5px 7px;
+        border-radius:2px;cursor:pointer;}
+      .drp-evitem img,.drp-evnoimg{width:44px;height:29px;object-fit:cover;flex:0 0 auto;border-radius:2px;
+        display:block;background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);}
+      .drp-evtext{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;}
+      .drp-evmark{flex:0 0 auto;width:14px;height:14px;border:1px solid var(--drp-hair);border-radius:2px;
+        display:grid;place-items:center;font-size:10px;color:var(--drp-seal);}
+      .drp-evitem[data-on="1"]{border-color:var(--drp-seal);}
+      .drp-evitem[data-on="1"] .drp-evmark{border-color:var(--drp-seal);}
+      .drp-evrow{display:flex;gap:8px;overflow-x:auto;}
+      .drp-evc{flex:0 0 auto;width:96px;}
+      .drp-evc img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:2px;}
+      .drp-evc span{display:block;font-size:10px;color:var(--dsw-alias-label-secondary);margin-top:3px;}
+      .drp-saverow.is-current{background:color-mix(in srgb,var(--drp-seal) 7%,transparent);}
+      .drp-savemain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;
+        border:0;background:transparent;color:inherit;font:inherit;text-align:left;
+        padding:12px 14px;cursor:pointer;}
+      .drp-savemain:hover{background:var(--drp-soft);}
+      .drp-saverow.is-current .drp-savemain{cursor:default;}
+      .drp-savemain b{font-size:13px;font-weight:700;font-family:ui-serif,'Songti SC',serif;}
+      .drp-savemain span{font-size:10.5px;letter-spacing:.04em;color:var(--dsw-alias-label-secondary);}
+      .drp-savemain em{font-style:normal;font-size:10px;letter-spacing:.1em;color:var(--drp-seal);}
+      .drp-saveacts{flex:0 0 auto;display:flex;align-items:center;gap:6px;}
+      .drp-savecur{font-size:9.5px;letter-spacing:.16em;color:var(--drp-seal);
+        border:1px solid color-mix(in srgb,var(--drp-seal) 45%,transparent);border-radius:2px;
+        padding:1px 4px;}
+      .drp-savedel{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);
+        font:inherit;font-size:10.5px;letter-spacing:.06em;padding:6px 8px;cursor:pointer;border-radius:2px;}
+      .drp-savedel:hover{background:var(--drp-soft);color:var(--drp-seal);}
+      .drp-callgo{flex:0 0 auto;appearance:none;border:1px solid rgba(243,238,229,.45);
+        background:transparent;color:#f3eee5;font:inherit;font-size:11px;letter-spacing:.1em;
+        padding:4px 9px;border-radius:2px;cursor:pointer;}
+      .drp-callgo:hover{background:rgba(243,238,229,.14);}
+      @keyframes drp-call{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+      .drp-castdot{position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;
+        background:var(--drp-seal);box-shadow:0 0 0 2px rgba(6,8,10,.6);}
+
+      /* ---- you + status --------------------------------------------------- */
+      .drp-me{position:absolute;right:10px;bottom:0;z-index:2;display:flex;flex-direction:column;
+        align-items:center;gap:3px;border:0;background:transparent;padding:0;cursor:pointer;color:var(--drp-ink);}
+      .drp-mecut{display:block;height:128px;width:auto;max-width:124px;
+        filter:drop-shadow(0 4px 10px rgba(0,0,0,.55)) drop-shadow(0 18px 34px rgba(0,0,0,.5));
+        transition:transform .18s ease;}
+      .drp-me:hover .drp-mecut{transform:translateY(-3px);}
+      .drp-mepic{width:62px;height:78px;border-radius:3px;overflow:hidden;background:rgba(12,14,17,.55);
+        border:1px solid rgba(243,238,229,.34);box-shadow:0 10px 24px rgba(0,0,0,.6);
+        transition:transform .18s ease,border-color .18s ease;}
+      .drp-me:hover .drp-mepic{transform:translateY(-2px);border-color:rgba(243,238,229,.7);}
+      .drp-mepic img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block;}
+      .drp-mename{font-size:10px;letter-spacing:.16em;text-shadow:0 1px 6px rgba(0,0,0,.85);}
+      .drp-briefhero{position:relative;height:236px;display:flex;align-items:flex-end;justify-content:center;
+        overflow:hidden;background:radial-gradient(120% 90% at 50% 30%,#1d242a 0%,#0b0e11 100%);}
+      .drp-briefhero img{height:100%;width:auto;object-fit:contain;display:block;}
+      .drp-briefhero:after{content:'';position:absolute;inset:0;pointer-events:none;
+        background:linear-gradient(180deg,transparent 46%,rgba(6,8,10,.88) 100%);}
+      .drp-briefname{position:absolute;left:18px;right:18px;bottom:12px;color:#f3eee5;z-index:1;}
+      .drp-briefname h2{margin:0;font-size:24px;letter-spacing:.06em;
+        font-family:ui-serif,'Songti SC',serif;text-shadow:0 2px 12px rgba(0,0,0,.85);}
+      .drp-briefname span{font-size:11px;letter-spacing:.14em;color:rgba(243,238,229,.7);}
+      .drp-status{position:absolute;left:13px;bottom:20px;z-index:2;font-size:11px;letter-spacing:.1em;
+        color:rgba(243,238,229,.74);text-shadow:0 1px 6px rgba(0,0,0,.85);}
+      /* The two actions sit on the scene like brass and wax tags, not app buttons. */
+      .drp-actions2{position:absolute;left:12px;bottom:46px;z-index:3;display:flex;gap:7px;}
+      .drp-clock{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 9px;border-radius:3px;
+        background:rgba(10,12,15,.52);border:1px solid rgba(243,238,229,.22);color:rgba(243,238,229,.84);
+        font-size:11px;letter-spacing:.12em;font-variant-numeric:tabular-nums;
+        -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+      .drp-clock[data-low="1"]{color:#f0c07a;border-color:rgba(200,134,47,.6);}
+      .drp-act{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:2px;
+        background:rgba(10,12,15,.66);border:1px solid rgba(243,238,229,.28);color:#f3eee5;
+        font:inherit;font-size:11.5px;letter-spacing:.14em;cursor:pointer;
+        -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+        transition:background .16s ease,border-color .16s ease,transform .16s ease;}
+      .drp-act:hover{transform:translateY(-1px);}
+      .drp-act:disabled{opacity:.45;cursor:default;transform:none;}
+      .drp-act.search{border-color:rgba(200,134,47,.62);color:#f0c07a;}
+      .drp-act.search:hover{background:rgba(200,134,47,.17);}
+      .drp-act.accuse{border-color:color-mix(in srgb,#e0766a 60%,transparent);color:#efa79d;}
+      .drp-act.accuse:hover{background:rgba(224,118,106,.16);}
+      .drp-running{position:absolute;left:0;right:0;bottom:104px;z-index:2;display:flex;justify-content:center;}
+      .drp-running span{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
+        background:rgba(10,12,15,.66);border:1px solid rgba(243,238,229,.2);color:var(--drp-ink);
+        font-size:11px;letter-spacing:.08em;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+      .drp-dots{display:inline-flex;gap:3px;}
+      .drp-dots i{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.35;
+        animation:drp-blink 1.2s ease-in-out infinite;}
+      .drp-dots i:nth-child(2){animation-delay:.18s}
+      .drp-dots i:nth-child(3){animation-delay:.36s}
+      @keyframes drp-blink{0%,100%{opacity:.2}50%{opacity:.95}}
+
+      /* ---- intro (before the case opens) ---------------------------------- */
+      .drp-intro{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:0 20px 28px;
+        display:flex;flex-direction:column;gap:12px;}
+      .drp-intro h1{margin:0;font-size:24px;line-height:1.3;letter-spacing:.03em;color:var(--drp-ink);
+        text-shadow:0 2px 14px rgba(0,0,0,.8);}
+      .drp-intro p{margin:0;font-size:12px;line-height:1.75;color:rgba(243,238,229,.78);max-width:34em;}
+      .drp-intro .drp-kicker{color:rgba(243,238,229,.66);}
+      .drp-start{align-self:flex-start;appearance:none;border:1px solid rgba(243,238,229,.5);
+        background:rgba(10,12,15,.42);color:var(--drp-ink);border-radius:3px;padding:9px 20px;
+        font:inherit;font-size:13px;letter-spacing:.16em;cursor:pointer;
+        -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transition:background .16s ease;}
+      .drp-start:hover{background:var(--drp-seal);border-color:var(--drp-seal);}
+
+      /* ---- sheets --------------------------------------------------------- */
+      .drp-sheet{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;
+        background:var(--dsw-alias-bg-base);animation:drp-up .24s ease both;}
+      .drp-sheet.glass{background:rgba(10,12,15,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+        color:var(--drp-ink);}
+      @keyframes drp-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+      .drp-sheethead{flex:0 0 auto;display:flex;align-items:center;gap:9px;padding:11px 14px;
+        border-bottom:1px solid var(--drp-hair);}
+      .drp-sheetbody{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;}
+      .drp-sheetname{flex:1 1 auto;min-width:0;font-size:13px;font-weight:700;
+        font-family:ui-serif,'Songti SC',serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .drp-iconbtn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);
+        width:24px;height:24px;border-radius:3px;cursor:pointer;font:inherit;font-size:14px;line-height:1;
+        display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;}
+      .drp-iconbtn:hover{background:var(--drp-soft);color:var(--dsw-alias-label-primary);}
+      .drp-sheet.glass .drp-iconbtn{color:rgba(243,238,229,.8);}
+      .drp-sheet.glass .drp-iconbtn:hover{background:rgba(243,238,229,.12);color:#fff;}
+      .drp-pad{padding:14px 16px 22px;}
+      .drp-tabs{display:flex;gap:16px;padding:0 14px;border-bottom:1px solid var(--drp-hair);flex:0 0 auto;}
+      .drp-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);
+        font:inherit;font-size:12px;font-weight:600;letter-spacing:.14em;padding:9px 0 8px;cursor:pointer;
+        border-bottom:1.5px solid transparent;margin-bottom:-1px;}
+      .drp-tab[data-on="1"]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--drp-seal);}
+
+      .drp-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+        border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent);
+        background:transparent;color:var(--dsw-alias-label-primary);border-radius:3px;padding:8px 15px;
+        font:inherit;font-size:12px;font-weight:600;letter-spacing:.06em;cursor:pointer;
+        transition:background .14s ease,border-color .14s ease;}
+      .drp-btn:hover{background:var(--drp-soft);}
+      .drp-btn.primary{background:var(--drp-seal);border-color:var(--drp-seal);color:#fdf8f3;}
+      .drp-btn.primary:hover{filter:brightness(1.07);}
+      .drp-btn.ghost{border-color:transparent;color:var(--dsw-alias-label-secondary);}
+      .drp-btn.ghost:hover{background:var(--drp-soft);color:var(--dsw-alias-label-primary);}
+      .drp-btn.seal{border-color:color-mix(in srgb,var(--drp-seal) 55%,transparent);color:var(--drp-seal);}
+      .drp-btn:disabled{opacity:.4;cursor:default;}
+      .drp-sheet.glass .drp-btn{border-color:rgba(243,238,229,.32);color:var(--drp-ink);}
+      .drp-sheet.glass .drp-btn:hover{background:rgba(243,238,229,.1);}
+
+      /* ---- profile -------------------------------------------------------- */
+      .drp-profile{position:relative;}
+      .drp-profilepic{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden;background:#0c0e11;}
+      .drp-profilepic img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block;}
+      .drp-profilepic:after{content:'';position:absolute;inset:0;
+        background:linear-gradient(180deg,transparent 42%,rgba(6,8,10,.86) 100%);}
+      .drp-profiletitle{position:absolute;left:16px;right:16px;bottom:12px;color:var(--drp-ink);}
+      .drp-profiletitle h2{margin:0;font-size:24px;letter-spacing:.04em;
+        font-family:ui-serif,'Songti SC',serif;text-shadow:0 2px 12px rgba(0,0,0,.8);}
+      .drp-profiletitle span{font-size:11px;letter-spacing:.12em;color:rgba(243,238,229,.75);}
+      .drp-quote{margin:0 0 12px;padding-left:11px;border-left:2px solid var(--drp-seal);
+        font-size:13px;line-height:1.8;font-style:italic;color:var(--dsw-alias-label-secondary);}
+      .drp-body{font-size:13px;line-height:1.85;}
+      .drp-body p{margin:0 0 10px;}
+      .drp-stats{display:flex;gap:16px;margin:0 0 14px;font-size:11px;letter-spacing:.08em;
+        color:var(--dsw-alias-label-secondary);}
+      .drp-stats b{display:block;font-size:15px;letter-spacing:0;color:var(--dsw-alias-label-primary);
+        font-family:ui-serif,'Songti SC',serif;}
+
+      /* ---- casebook ------------------------------------------------------- */
+      .drp-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px 14px 22px;}
+      .drp-tile{border:1px solid var(--drp-hair);border-radius:2px;background:transparent;padding:0;
+        text-align:left;color:inherit;font:inherit;cursor:pointer;overflow:hidden;
+        animation:drp-rise .35s ease both;}
+      .drp-tile:hover{border-color:color-mix(in srgb,var(--drp-seal) 55%,transparent);}
+      .drp-tileimg{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;
+        background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);}
+      .drp-tilegap{width:100%;aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;
+        color:var(--dsw-alias-label-secondary);font-size:18px;
+        background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);}
+      .drp-tiletext{padding:7px 8px 8px;}
+      .drp-tiletext b{display:block;font-size:12px;font-weight:700;line-height:1.4;
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-tiletext span{display:block;font-size:10px;letter-spacing:.06em;margin-top:2px;
+        color:var(--dsw-alias-label-secondary);}
+      @keyframes drp-rise{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+      .drp-clue{border:1px solid var(--drp-hair);border-left:2px solid
+        color-mix(in srgb,var(--drp-seal) 45%,transparent);padding:11px 13px;margin-bottom:10px;
+        border-radius:2px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 2.5%,transparent);}
+      .drp-cluephoto{width:100%;height:auto;display:block;border:1px solid var(--drp-hair);
+        border-radius:2px;margin-bottom:10px;}
+      .drp-cluetitle{font-size:13px;font-weight:700;font-family:ui-serif,'Songti SC',serif;}
+      .drp-cluetext{font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary);margin-top:6px;}
+      .drp-cluesrc{font-size:10px;letter-spacing:.12em;color:var(--dsw-alias-label-secondary);
+        margin-top:8px;padding-top:6px;border-top:1px dashed var(--drp-hair);}
+      .drp-place{display:flex;align-items:center;gap:10px;width:100%;border:0;
+        border-bottom:1px solid var(--drp-hair);background:transparent;color:inherit;font:inherit;
+        padding:12px 14px;text-align:left;cursor:pointer;}
+      .drp-place:hover{background:var(--drp-soft);}
+      .drp-placemain{flex:1 1 auto;min-width:0;}
+      .drp-placename{display:block;font-size:13px;font-weight:700;
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-placehint{display:block;font-size:11px;color:var(--dsw-alias-label-secondary);
+        margin-top:2px;line-height:1.5;}
+      .drp-placestat{font-size:10px;letter-spacing:.08em;color:var(--dsw-alias-label-secondary);}
+      /* 记录 = the interrogation as the player heard it. No verdicts, no timings. */
+      .drp-logblock{padding:13px 16px 14px;border-bottom:1px solid var(--drp-hair);}
+      .drp-log{display:flex;flex-direction:column;gap:9px;margin-top:8px;}
+      .drp-logitem{font-size:12px;line-height:1.75;white-space:pre-wrap;word-break:break-word;
+        padding-left:9px;}
+      .drp-logitem.you{color:var(--dsw-alias-label-secondary);border-left:1px solid var(--drp-hair);}
+      .drp-logitem.them{border-left:2px solid color-mix(in srgb,var(--drp-seal) 42%,transparent);
+        font-family:ui-serif,'Songti SC',serif;}
+
+      /* ---- the dossier: a page of paper on top of the room ---------------- */
+      .drp-dossier{background:rgba(6,8,10,.46);-webkit-backdrop-filter:blur(7px) saturate(.92);
+        backdrop-filter:blur(7px) saturate(.92);padding:10px;display:flex;}
+      .drp-folder{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+        color:#2b251e;border-radius:2px;overflow:hidden;
+        background:linear-gradient(178deg,#f2ebdc 0%,#ece3d1 52%,#e6dcc8 100%);
+        box-shadow:0 26px 54px rgba(0,0,0,.58),0 1px 0 rgba(255,255,255,.45) inset,
+          0 0 0 1px rgba(60,50,38,.18);}
+      .drp-folder:before{content:'';position:absolute;inset:0;pointer-events:none;z-index:0;
+        background-image:radial-gradient(circle at 1px 1px,rgba(60,50,38,.07) 1px,transparent 0);
+        background-size:4px 4px;opacity:.9;}
+      .drp-folder>*{position:relative;z-index:1;}
+      .drp-filehead{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px 11px;
+        border-bottom:1px solid rgba(60,50,38,.2);}
+      .drp-fileseal{flex:0 0 auto;width:38px;height:38px;border:1.5px solid #a8342a;border-radius:3px;
+        display:grid;place-items:center;color:#a8342a;font-family:ui-serif,'Songti SC',serif;
+        font-size:11px;letter-spacing:.06em;line-height:1.1;transform:rotate(-3deg);opacity:.92;}
+      .drp-filetitle{flex:1 1 auto;min-width:0;}
+      .drp-filetitle h2{margin:0;font-size:15px;letter-spacing:.06em;color:#241f19;
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .drp-filetitle span{display:block;margin-top:2px;font-size:10px;letter-spacing:.1em;color:#6a5f4e;}
+      .drp-fileclose{flex:0 0 auto;align-self:flex-start;appearance:none;border:0;background:transparent;
+        color:#6a5f4e;font:inherit;font-size:11px;letter-spacing:.16em;padding:4px 2px 4px 8px;cursor:pointer;}
+      .drp-fileclose:hover{color:#2b251e;}
+      .drp-filetabs{flex:0 0 auto;display:flex;gap:4px;padding:8px 14px 0;}
+      .drp-filetab{appearance:none;border:1px solid rgba(60,50,38,.22);border-bottom:0;
+        border-radius:3px 3px 0 0;background:rgba(255,255,255,.22);color:#6a5f4e;
+        font:inherit;font-size:11px;font-weight:600;letter-spacing:.16em;padding:6px 13px 5px;
+        cursor:pointer;}
+      .drp-filetab[data-on="1"]{background:#f7f1e4;color:#241f19;border-color:rgba(60,50,38,.3);
+        box-shadow:0 -1px 0 rgba(255,255,255,.6) inset;}
+      .drp-filebody{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;}
+      .drp-filefoot{flex:0 0 auto;display:flex;justify-content:flex-end;padding:9px 14px;
+        border-top:1px solid rgba(60,50,38,.2);background:rgba(60,50,38,.04);}
+      .drp-stampbtn{appearance:none;border:1px solid #a8342a;background:transparent;color:#a8342a;
+        font:inherit;font-size:11.5px;font-weight:700;letter-spacing:.16em;padding:6px 14px;
+        border-radius:2px;cursor:pointer;transform:rotate(-.8deg);}
+      .drp-stampbtn:hover{background:rgba(168,52,42,.09);}
+      .drp-stampbtn:disabled{opacity:.4;cursor:default;background:transparent;}
+
+      .drp-filegrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 14px 20px;}
+      .drp-print{position:relative;appearance:none;border:0;padding:5px 5px 0;text-align:left;
+        background:#fbf6ea;box-shadow:0 3px 9px rgba(50,42,30,.22),0 0 0 1px rgba(60,50,38,.12);
+        transform:rotate(-1.1deg);cursor:pointer;font:inherit;color:inherit;
+        animation:drp-rise .35s ease both;}
+      .drp-print:nth-child(2n){transform:rotate(.9deg);}
+      .drp-print:nth-child(3n){transform:rotate(-.4deg);}
+      .drp-print:before{content:'';position:absolute;left:50%;top:-6px;width:32px;height:12px;
+        transform:translateX(-50%) rotate(-2deg);background:rgba(228,216,186,.9);
+        box-shadow:0 1px 2px rgba(0,0,0,.12);}
+      .drp-print:hover{transform:rotate(0deg) translateY(-2px);}
+      .drp-print img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;}
+      .drp-printgap{display:block;width:100%;aspect-ratio:3/2;background:rgba(60,50,38,.09);}
+      .drp-printcap{display:block;padding:5px 2px 6px;font-family:ui-serif,'Songti SC',serif;
+        font-size:10.5px;line-height:1.35;color:#4e4538;white-space:nowrap;overflow:hidden;
+        text-overflow:ellipsis;}
+      .drp-print.is-locked{cursor:default;background:#efe7d6;
+        box-shadow:0 2px 6px rgba(50,42,30,.12);border:1px dashed rgba(60,50,38,.3);}
+      .drp-print.is-locked:before{display:none;}
+      .drp-print.is-locked:hover{transform:rotate(-1.1deg);}
+      .drp-printlock{display:flex;align-items:center;justify-content:center;width:100%;
+        aspect-ratio:3/2;font-family:ui-serif,'Songti SC',serif;font-size:24px;
+        color:rgba(60,50,38,.22);
+        background:repeating-linear-gradient(45deg,rgba(60,50,38,.055) 0 5px,transparent 5px 10px);}
+      .drp-printcap.locked{color:rgba(60,50,38,.42);letter-spacing:.18em;}
+      .drp-filehint{padding:12px 15px 0;font-size:10.5px;line-height:1.7;color:#6a5f4e;
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-placerow{display:flex;align-items:center;gap:10px;width:100%;border:0;
+        border-bottom:1px dashed rgba(60,50,38,.24);background:transparent;color:inherit;font:inherit;
+        padding:12px 15px;text-align:left;cursor:pointer;}
+      .drp-placerow:hover{background:rgba(60,50,38,.05);}
+      .drp-placerowmain{flex:1 1 auto;min-width:0;}
+      .drp-placename{display:block;font-size:12.5px;font-weight:700;letter-spacing:.04em;
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-placehint{display:block;font-size:10.5px;color:#6a5f4e;margin-top:2px;line-height:1.5;}
+      .drp-placestamp{flex:0 0 auto;font-size:9.5px;letter-spacing:.12em;color:#a8342a;
+        border:1px solid rgba(168,52,42,.5);border-radius:2px;padding:1px 5px;transform:rotate(-2deg);}
+      .drp-placestamp[data-done="0"]{color:#6a5f4e;border-color:rgba(60,50,38,.3);}
+      .drp-inlog{padding:13px 15px 14px;border-bottom:1px dashed rgba(60,50,38,.24);}
+      .drp-inlogname{font-size:10px;letter-spacing:.16em;color:#6a5f4e;}
+      .drp-inlogline{font-size:12px;line-height:1.75;white-space:pre-wrap;word-break:break-word;
+        padding-left:9px;margin-top:8px;}
+      .drp-inlogline.you{color:#6a5f4e;border-left:1px solid rgba(60,50,38,.24);}
+      .drp-inlogline.them{border-left:2px solid rgba(168,52,42,.5);
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-fileempty{padding:34px 22px;text-align:center;font-size:11.5px;line-height:1.9;
+        color:#6a5f4e;font-family:ui-serif,'Songti SC',serif;}
+      .drp-printsheet{position:absolute;inset:0;z-index:3;background:rgba(6,8,10,.5);
+        -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);padding:22px 18px;
+        display:flex;align-items:center;justify-content:center;}
+      .drp-printsheet .drp-print{max-width:100%;transform:rotate(-.7deg);animation:drp-rise .26s ease both;}
+      .drp-printnote{font-family:ui-serif,'Songti SC',serif;font-size:11.5px;line-height:1.8;
+        color:#3b3327;padding:7px 3px 9px;display:block;white-space:pre-wrap;}
+      /* The paper is always light, so anything reused inside it must go back to
+         ink instead of the theme's label colour (which flips in dark mode). */
+      .drp-folder .drp-kicker{color:#6a5f4e;}
+      .drp-folder .drp-body,.drp-folder .drp-ending-body,.drp-folder .drp-ending-title{color:#3b3327;}
+      .drp-folder .drp-quote{color:#5a5044;border-left-color:#a8342a;}
+      .drp-folder .drp-tl,.drp-folder .drp-tl li:before{color:#6a5f4e;border-color:#6a5f4e;}
+      .drp-folder .drp-sealbig{color:#a8342a;border-color:#a8342a;}
+      .drp-folder .drp-rule{border-top-color:rgba(60,50,38,.24);}
+      .drp-empty{padding:30px 20px;text-align:center;font-size:12px;line-height:1.9;
+        color:var(--dsw-alias-label-secondary);font-family:ui-serif,'Songti SC',serif;}
+
+      /* ---- talk ----------------------------------------------------------- */
+      .drp-talk{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;}
+      .drp-evidence{flex:0 0 auto;display:flex;align-items:center;gap:8px;overflow-x:auto;
+        padding:9px 14px 10px;border-bottom:1px solid var(--drp-hair);scrollbar-width:none;}
+      .drp-evidence::-webkit-scrollbar{display:none;}
+      .drp-evlabel{flex:0 0 auto;font-size:10px;letter-spacing:.18em;color:var(--drp-seal);
+        border:1px solid color-mix(in srgb,var(--drp-seal) 45%,transparent);border-radius:2px;
+        padding:1px 5px;}
+      .drp-evthumb{flex:0 0 auto;width:86px;border:0;background:transparent;padding:0;cursor:pointer;
+        text-align:left;color:inherit;font:inherit;}
+      .drp-evthumb img,.drp-evthumbgap{display:block;width:86px;height:56px;object-fit:cover;
+        border-radius:2px;border:1px solid var(--drp-hair);
+        background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);}
+      .drp-evthumbgap{align-items:center;justify-content:center;font-size:16px;
+        color:var(--dsw-alias-label-secondary);}
+      .drp-evcap{display:block;margin-top:3px;font-size:10px;line-height:1.3;
+        color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .drp-evthumb:hover .drp-evcap{color:var(--dsw-alias-label-primary);}
+      .drp-evevidence{position:absolute;inset:0;z-index:8;display:flex;align-items:center;
+        justify-content:center;padding:20px 16px;background:rgba(6,8,10,.74);
+        -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+      .drp-evevcard{width:100%;max-height:100%;overflow-y:auto;background:#f7f1e4;color:#2b251e;
+        padding:8px 8px 13px;box-shadow:0 20px 44px rgba(0,0,0,.62);}
+      .drp-evevcard img{display:block;width:100%;height:auto;}
+      .drp-evevtitle{font-family:ui-serif,'Songti SC',serif;font-size:13px;font-weight:700;
+        margin:9px 4px 5px;}
+      .drp-evevtext{font-family:ui-serif,'Songti SC',serif;font-size:11.5px;line-height:1.8;
+        color:#3b3327;margin:0 4px;}
+      /* ---- notebook: ruled paper, brush-ish handwriting ------------------- */
+      .drp-notebook{background:#f5eedd;color:#2f2a22;
+        background-image:repeating-linear-gradient(180deg,transparent 0 27px,rgba(84,70,50,.17) 27px 28px);
+        background-position:0 12px;}
+      .drp-notepage{position:relative;padding:14px 16px 30px 18px;}
+      .drp-notepage:before{content:'';position:absolute;left:11px;top:0;bottom:0;width:1px;
+        background:rgba(168,52,42,.32);}
+      .drp-noteitem{position:relative;padding:6px 0 8px 16px;
+        font-family:'KaiTi','STKaiti','Kaiti SC','楷体',ui-serif,serif;
+        font-size:15px;line-height:28px;color:#2f2a22;white-space:pre-wrap;word-break:break-word;
+        border-bottom:1px solid rgba(84,70,50,.1);}
+      .drp-notemeta{display:flex;align-items:center;gap:8px;margin-top:2px;
+        font-family:ui-sans-serif,system-ui,'PingFang SC',sans-serif;
+        font-size:10px;line-height:1.4;letter-spacing:.06em;color:#7a6c56;}
+      .drp-notedel{margin-left:auto;appearance:none;border:0;background:transparent;
+        color:#8a7a60;font:inherit;font-size:10px;letter-spacing:.08em;padding:2px 4px;
+        cursor:pointer;border-radius:2px;}
+      .drp-notedel:hover{background:rgba(60,50,38,.08);color:#a8342a;}
+      .drp-turnnote{appearance:none;border:1px solid var(--drp-hair);background:transparent;
+        color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;letter-spacing:.1em;
+        padding:1px 5px;border-radius:2px;cursor:pointer;margin-left:auto;}
+      .drp-turnnote:hover{color:var(--drp-seal);
+        border-color:color-mix(in srgb,var(--drp-seal) 50%,transparent);}
+      .drp-turnaction{font-size:10.5px;line-height:1.6;font-style:italic;letter-spacing:.02em;
+        color:var(--dsw-alias-label-secondary);margin-bottom:5px;}
+      .drp-talkhead{display:flex;gap:12px;align-items:flex-start;flex:0 0 auto;padding:11px 14px 12px;
+        border-bottom:1px solid var(--drp-hair);}
+      .drp-talkinfo{flex:1 1 auto;min-width:0;}
+      .drp-talkname{font-size:13px;font-weight:700;font-family:ui-serif,'Songti SC',serif;}
+      .drp-talkrole{font-size:10px;letter-spacing:.1em;color:var(--dsw-alias-label-secondary);
+        margin:2px 0 0 33px;}
+      .drp-talkscene{font-size:11px;font-style:italic;line-height:1.65;
+        color:var(--dsw-alias-label-secondary);margin:7px 0 0 33px;}
+      .drp-talkpic{width:84px;height:112px;flex:0 0 auto;overflow:hidden;border:1px solid var(--drp-hair);
+        border-radius:2px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);}
+      .drp-talkpic img{width:100%;height:100%;object-fit:cover;object-position:50% 24%;display:block;}
+      .drp-chat{flex:1 1 auto;min-height:0;overflow-y:auto;padding:16px;scrollbar-width:thin;}
+      .drp-turn{margin-bottom:16px;animation:drp-rise .32s ease both;}
+      .drp-turn.you{padding-left:26px;text-align:right;padding-right:11px;
+        border-right:2px solid color-mix(in srgb,var(--dsw-alias-label-secondary) 45%,transparent);}
+      .drp-turn.them{padding-right:14px;padding-left:11px;
+        border-left:2px solid color-mix(in srgb,var(--drp-seal) 55%,transparent);}
+      .drp-turnhead{display:flex;align-items:center;justify-content:space-between;gap:8px;
+        font-size:11px;letter-spacing:.2em;color:var(--dsw-alias-label-secondary);
+        margin-bottom:5px;text-transform:uppercase;}
+      .drp-turn.them .drp-turntext{font-family:ui-serif,'Songti SC','Noto Serif SC',serif;
+        font-size:13px;line-height:1.85;white-space:pre-wrap;word-break:break-word;}
+      .drp-turn.you .drp-turntext{font-size:13px;line-height:1.75;white-space:pre-wrap;
+        word-break:break-word;}
+      .drp-stamp{display:inline-block;margin-top:8px;font-size:11px;letter-spacing:.14em;
+        color:var(--drp-seal);border:1px solid color-mix(in srgb,var(--drp-seal) 42%,transparent);
+        border-radius:2px;padding:1px 5px;transform:rotate(-1.4deg);}
+      .drp-compose{border-top:1px solid var(--drp-hair);padding:10px 14px 12px;flex:0 0 auto;}
+      .drp-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;}
+      .drp-chips::-webkit-scrollbar{display:none;}
+      .drp-chip{flex:0 0 auto;border:1px solid var(--drp-hair);background:transparent;
+        color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;border-radius:2px;
+        padding:3px 8px;cursor:pointer;white-space:nowrap;}
+      .drp-chip:hover{color:var(--dsw-alias-label-primary);
+        border-color:color-mix(in srgb,var(--drp-seal) 45%,transparent);}
+      .drp-inputrow{display:flex;gap:8px;align-items:flex-end;}
+      .drp-input{flex:1 1 auto;min-height:42px;max-height:120px;resize:none;outline:none;
+        border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 20%,transparent);
+        border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 3%,transparent);
+        color:inherit;font-family:ui-serif,'Songti SC',serif;font-size:13px;line-height:1.65;padding:8px 10px;}
+      .drp-input:focus{border-color:var(--drp-seal);}
+      .drp-send{flex:0 0 auto;height:38px;min-width:44px;border-radius:3px;border:1px solid var(--drp-seal);
+        background:transparent;color:var(--drp-seal);font:inherit;font-size:12px;font-weight:700;
+        letter-spacing:.1em;cursor:pointer;}
+      .drp-send:hover{background:color-mix(in srgb,var(--drp-seal) 10%,transparent);}
+      .drp-send:disabled{opacity:.35;cursor:default;background:transparent;}
+      .drp-hint{margin-top:6px;text-align:right;font-size:10px;letter-spacing:.04em;
+        color:var(--dsw-alias-label-secondary);}
+
+      /* ---- forms / ending -------------------------------------------------- */
+      .drp-field{margin-bottom:13px;}
+      .drp-label{display:block;font-size:10px;letter-spacing:.2em;color:var(--dsw-alias-label-secondary);
+        margin-bottom:5px;text-transform:uppercase;}
+      .drp-select,.drp-textarea{width:100%;border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 20%,transparent);
+        border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 3%,transparent);
+        color:inherit;font-family:inherit;font-size:13px;padding:8px 10px;outline:none;}
+      .drp-textarea{min-height:70px;resize:vertical;line-height:1.65;
+        font-family:ui-serif,'Songti SC',serif;}
+      .drp-foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;
+        border-top:1px solid var(--drp-hair);flex:0 0 auto;}
+      .drp-ending{position:relative;padding:24px 18px 26px;}
+      .drp-sealbig{position:absolute;right:16px;top:18px;width:72px;height:72px;border:2px solid var(--drp-seal);
+        border-radius:4px;display:grid;place-items:center;color:var(--drp-seal);font-size:18px;
+        letter-spacing:.1em;font-family:ui-serif,'Songti SC',serif;transform:rotate(-8deg);opacity:.88;
+        animation:drp-stamp .55s cubic-bezier(.2,.8,.2,1) both;}
+      @keyframes drp-stamp{from{opacity:0;transform:rotate(-8deg) scale(1.7)}to{opacity:.88;transform:rotate(-8deg) scale(1)}}
+      .drp-ending-title{font-size:24px;margin:10px 0 16px;letter-spacing:.04em;}
+      .drp-ending-body{font-size:13px;line-height:1.95;white-space:pre-wrap;
+        font-family:ui-serif,'Songti SC','Noto Serif SC',serif;}
+      .drp-tl{list-style:none;margin:12px 0 0;padding:0;font-size:12px;line-height:1.95;
+        color:var(--dsw-alias-label-secondary);}
+      .drp-tl li{position:relative;padding-left:14px;}
+      .drp-tl li:before{content:'';position:absolute;left:0;top:9px;width:4px;height:4px;
+        border:1px solid var(--dsw-alias-label-secondary);transform:rotate(45deg);opacity:.7;}
+
+      .drp-launcher{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:0;
+        border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:11px;
+        font-weight:600;cursor:pointer;opacity:.84;}
+      .drp-launcher:hover{background:var(--drp-soft);opacity:1;}
+
+      @media (prefers-reduced-motion: reduce){
+        .drp-rain i,.drp-turn,.drp-clue,.drp-tile,.drp-sheet,.drp-sealbig,.drp-dots i{animation:none!important;}
+      }
+    `;
+
+    const DROPS = Array.from({ length: 26 }, (_, index) => ({
+      left: ((index * 37) % 97) + 1,
+      delay: ((index * 13) % 19) / 10,
+      duration: 1.05 + ((index * 7) % 9) / 10,
+      height: 26 + ((index * 11) % 34),
+    }));
+
+    function Style() {
+      return h('style', { dangerouslySetInnerHTML: { __html: CSS } });
+    }
+
+    function Rain() {
+      return h(
+        'div',
+        { className: 'drp-rain', 'aria-hidden': true },
+        DROPS.map((drop, index) =>
+          h('i', {
+            key: index,
+            style: {
+              left: `${drop.left}%`,
+              height: `${drop.height}px`,
+              animationDelay: `${drop.delay}s`,
+              animationDuration: `${drop.duration}s`,
+            },
+          }),
+        ),
+      );
+    }
+
+    /** Fallback for a missing player portrait: a lit bust silhouette. */
+    function MagIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, fill: 'none', 'aria-hidden': true },
+        h('circle', { cx: 7, cy: 7, r: 4.6, stroke: 'currentColor', strokeWidth: 1.4 }),
+        h('path', { d: 'M10.4 10.4L14 14', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }));
+    }
+
+    function SealIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, fill: 'none', 'aria-hidden': true },
+        h('rect', { x: 2.4, y: 2.4, width: 11.2, height: 11.2, rx: 1, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('path', { d: 'M5.2 8.3l2 2 3.6-4.1', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+    }
+
+    function MeGlyph() {
+      return h(
+        'svg',
+        { viewBox: '0 0 40 50', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': true,
+          style: { width: '100%', height: '100%', display: 'block' } },
+        h('rect', { width: 40, height: 50, fill: '#161a1e' }),
+        h('circle', { cx: 20, cy: 17, r: 7.4, fill: '#8d8478' }),
+        h('path', { d: 'M5.5 50c0-8.4 6.6-13.4 14.5-13.4S34.5 41.6 34.5 50z', fill: '#7d7569' }),
+      );
+    }
+
+    /* --------------------------------------------------------------- the game */
+
+    function useGame() {
+      const [state, setState] = useState(null);
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(true);
+
+      const refresh = useCallback(async () => {
+        try {
+          const next = await readState();
+          setState(next);
+          setError(null);
+          return next;
+        } catch (err) {
+          setError((err && err.message) || String(err));
+          return null;
+        } finally {
+          setLoading(false);
+        }
+      }, []);
+
+      useEffect(() => {
+        void refresh();
+      }, [refresh]);
+
+      const runActive = Boolean(state && state.run && state.run.active);
+      useEffect(() => {
+        if (!runActive) return undefined;
+        const timer = setInterval(() => {
+          void refresh();
+        }, POLL_MS);
+        return () => clearInterval(timer);
+      }, [runActive, refresh]);
+
+      const wasActive = useRef(false);
+      useEffect(() => {
+        if (wasActive.current && !runActive) void refresh();
+        wasActive.current = runActive;
+      }, [runActive, refresh]);
+
+      return { state, error, setError, loading, refresh };
+    }
+
+    /* --------------------------------------------------------------- components */
+
+    function phaseText(run, characters, waiting) {
+      if (!run) return '';
+      if (run.kind === 'search') return COPY.search_running[0];
+      if (run.kind === 'confront') return '他听完你的话';
+      const who = (characters || []).find((entry) => entry.id === run.characterId);
+      const name = who ? who.name : '他';
+      // Nothing here names the pipeline: the player is watching a person decide
+      // what to say, not a reviewer agent at work.
+      if (run.phase === 'answer') return waiting || `${name}正在斟酌措辞`;
+      if (run.phase === 'audit') return `${name}${COPY.phase.audit}`;
+      if (run.phase === 'revise') return `${name}${COPY.phase.revise}`;
+      return `${name}${COPY.phase.gate}`;
+    }
+
+    function Scene({ state, onStart, onOpenCasebook, onOpenNotebook, onOpenMenu, onOpenCharacter, onOpenMe, onSearch, onAccuse, busy, menuOpen, waiting, recent, pending, onGoTo }) {
+      const data = state.case;
+      // The panel passes the callout explicitly; falling back to the state keeps
+      // the component usable on its own (and in the render harness).
+      const callout = pending || state.pending || null;
+      const backdrop = data.sceneImage || data.cover || null;
+      const talks = state.talks || {};
+      const progress = state.progress || { cluesFound: 0, cluesTotal: 0, asked: 0 };
+      const run = state.run;
+
+      return h(
+        'div',
+        { className: 'drp-scene' },
+        backdrop ? h('img', { className: 'drp-scenebg', src: backdrop, alt: '' }) : null,
+        h(Rain),
+        h('div', { className: 'drp-scenegrad' }),
+
+        state.started
+          ? h(
+              'div',
+              { className: 'drp-corner tl' },
+              data.caseFileImage
+                ? h(
+                    'button',
+                    { type: 'button', className: 'drp-filebtn', onClick: onOpenCasebook, title: COPY.casebook },
+                    h('img', { className: 'drp-filepic', src: data.caseFileImage, alt: '', decoding: 'async' }),
+                    h('span', { className: 'drp-filecap' }, COPY.casebook),
+                    progress.cluesFound ? h('span', { className: 'drp-badge' }, String(progress.cluesFound)) : null,
+                  )
+                : h(
+                    'button',
+                    { type: 'button', className: 'drp-glass', onClick: onOpenCasebook, title: COPY.casebook },
+                    h('span', null, COPY.casebook),
+                    progress.cluesFound ? h('span', { className: 'drp-badge' }, String(progress.cluesFound)) : null,
+                  ),
+              data.notebookImage
+                ? h(
+                    'button',
+                    { type: 'button', className: 'drp-filebtn nb', onClick: onOpenNotebook, title: COPY.notebook },
+                    h('img', { className: 'drp-filepic', src: data.notebookImage, alt: '', decoding: 'async' }),
+                    h('span', { className: 'drp-filecap' }, COPY.notebook),
+                    (state.notes || []).length
+                      ? h('span', { className: 'drp-badge' }, String((state.notes || []).length))
+                      : null,
+                  )
+                : h(
+                    'button',
+                    { type: 'button', className: 'drp-glass', onClick: onOpenNotebook, title: COPY.notebook },
+                    h('span', null, COPY.notebook),
+                    (state.notes || []).length
+                      ? h('span', { className: 'drp-badge' }, String((state.notes || []).length))
+                      : null,
+                  ),
+            )
+          : null,
+        state.started
+          ? h(
+              'div',
+              { className: 'drp-corner tr' },
+              h('span', {
+                className: 'drp-clock',
+                'data-low': state.clock >= ((state.dawn || 420) - 105) ? '1' : '0',
+                title: `天亮 ${state.clock >= (state.dawn || 420) ? '已到' : '前'}`,
+              }, state.clockLabel || '22:30'),
+              h('button', { type: 'button', className: 'drp-glass', onClick: onOpenMenu, title: COPY.menu },
+                menuOpen ? '×' : '⋯'),
+            )
+          : null,
+
+        state.started
+          ? h(
+              'div',
+              { className: 'drp-cast' },
+              (state.characters || []).map((character) => {
+                const turns = talks[character.id] || [];
+                const asked = turns.filter((turn) => turn.role === 'player').length;
+                const revealed = new Set();
+                for (const turn of turns) for (const id of turn.clueIds || []) revealed.add(id);
+                return h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'drp-castitem',
+                    key: character.id,
+                    'data-asked': asked ? '1' : '0',
+                    'data-excluded': (state.excluded || []).includes(character.id) ? '1' : '0',
+                    onClick: () => onOpenCharacter(character.id),
+                  },
+                  h(
+                    'span',
+                    { className: 'drp-castpic' },
+                    character.portrait
+                      ? h('img', { src: character.portrait, alt: '', loading: 'lazy', decoding: 'async' })
+                      : h('span', { className: 'drp-glyph' }, character.glyph || '·'),
+                    asked ? h('span', { className: 'drp-castmark' }, '已问') : null,
+                    (state.excluded || []).includes(character.id)
+                      ? h('span', { className: 'drp-castexcl' }, COPY.confront_excluded)
+                      : null,
+                    revealed.size ? h('span', { className: 'drp-castdot' }) : null,
+                    callout && callout.characterId === character.id
+                      ? h('span', { className: 'drp-castcall' }, '找你')
+                      : recent && recent.characterId === character.id
+                        ? h('span', { className: 'drp-castfresh' }, '新')
+                        : null,
+                  ),
+                  h('span', { className: 'drp-castname' }, character.name),
+                  h('span', { className: 'drp-castrole' }, character.role),
+                );
+              }),
+            )
+          : null,
+
+        run
+          ? h('div', { className: 'drp-running', role: 'status', 'aria-live': 'polite' },
+              h('span', null,
+                phaseText(run, state.characters, waiting),
+                h('span', { className: 'drp-dots' }, h('i'), h('i'), h('i')),
+              ),
+            )
+          : null,
+
+        callout
+          ? h('div', { className: 'drp-callout', role: 'status', 'aria-live': 'polite' },
+              h('em', null, '有人找你'),
+              h('span', null, callout.hint),
+              h('button', { type: 'button', className: 'drp-callgo', onClick: () => onGoTo(callout.characterId) },
+                '过去'),
+            )
+          : null,
+
+        state.started && !state.finished
+          ? h('div', { className: 'drp-actions2' },
+              h('button', {
+                type: 'button',
+                className: 'drp-act search',
+                onClick: onSearch,
+                disabled: Boolean(run) || busy,
+                title: COPY.search,
+              }, h(MagIcon), COPY.search),
+              h('button', {
+                type: 'button',
+                className: 'drp-act accuse',
+                onClick: onAccuse,
+                disabled: Boolean(run) || busy,
+                title: COPY.accuse,
+              }, h(SealIcon), COPY.accuse),
+            )
+          : null,
+
+        state.started
+          ? h('div', { className: 'drp-status' }, COPY.progress(progress.cluesFound, progress.cluesTotal, progress.asked))
+          : null,
+
+        state.started
+          ? h(
+              'button',
+              { type: 'button', className: 'drp-me', onClick: onOpenMe, title: COPY.your_brief },
+              data.playerPortrait
+                ? h('img', { className: 'drp-mecut', src: data.playerPortrait, alt: '', loading: 'lazy', decoding: 'async' })
+                : h('span', { className: 'drp-mepic' }, h(MeGlyph)),
+              h('span', { className: 'drp-mename' }, COPY.you),
+            )
+          : null,
+
+        !state.started
+          ? h(
+              'div',
+              { className: 'drp-intro' },
+              h('div', { className: 'drp-kicker' }, COPY.intro_kicker),
+              h('h1', { className: 'drp-serif' }, data.title),
+              h('p', null, data.subtitle),
+              h('button', { type: 'button', className: 'drp-start', disabled: busy, onClick: onStart },
+                busy ? COPY.loading : COPY.start),
+            )
+          : null,
+      );
+    }
+
+    function Sheet({ title, onClose, tabs, tab, onTab, children, foot }) {
+      return h(
+        'div',
+        { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, title),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        tabs
+          ? h('div', { className: 'drp-tabs' },
+              tabs.map((entry) =>
+                h('button', {
+                  type: 'button',
+                  key: entry.id,
+                  className: 'drp-tab',
+                  'data-on': tab === entry.id ? '1' : '0',
+                  onClick: () => onTab(entry.id),
+                }, entry.label),
+              ),
+            )
+          : null,
+        h('div', { className: 'drp-sheetbody' }, children),
+        foot ? h('div', { className: 'drp-foot' }, foot) : null,
+      );
+    }
+
+    function ProfileSheet({ state, character, onClose, onTalk, busy }) {
+      const turns = (state.talks || {})[character.id] || [];
+      const asked = turns.filter((turn) => turn.role === 'player').length;
+      const revealed = new Set();
+      for (const turn of turns) for (const id of turn.clueIds || []) revealed.add(id);
+
+      return h(
+        'div',
+        { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-profile' },
+            h('div', { className: 'drp-profilepic' },
+              character.portrait
+                ? h('img', { src: character.portrait, alt: '', loading: 'eager' })
+                : h('div', { style: { padding: '40px 20px', fontSize: 44, textAlign: 'center' } }, character.glyph || '·'),
+              h('div', { className: 'drp-profiletitle' },
+                h('h2', null, character.name),
+                h('span', null, character.role),
+              ),
+            ),
+            h('div', { className: 'drp-pad' },
+              character.scene ? h('div', { className: 'drp-quote' }, character.scene) : null,
+              h('div', { className: 'drp-body' }, h('p', null, character.public)),
+              h('div', { className: 'drp-stats' },
+                h('div', null, h('b', null, String(asked)), COPY.ask_count(asked).replace(/^问过 /, '')),
+                h('div', null, h('b', null, String(revealed.size)), COPY.clue_count(revealed.size).replace(/ 条线索$/, '')),
+              ),
+              h('button', { type: 'button', className: 'drp-btn primary', disabled: busy, onClick: () => onTalk(character.id) },
+                COPY.talk),
+            ),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn ghost', onClick: onClose }, COPY.back),
+        ),
+      );
+    }
+
+    function BriefSheet({ state, onClose }) {
+      const data = state.case;
+      return h(
+        'div',
+        { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-briefhero' },
+            data.playerPortrait
+              ? h('img', { src: data.playerPortrait, alt: '', loading: 'eager' })
+              : h('div', { style: { width: 120, height: 150 } }, h(MeGlyph)),
+            h('div', { className: 'drp-briefname' },
+              h('h2', null, COPY.you),
+              h('span', null, data.playerRole),
+            ),
+          ),
+          h('div', { className: 'drp-pad' },
+            h('div', { className: 'drp-kicker', style: { marginBottom: 10 } }, COPY.your_brief),
+            h('div', { className: 'drp-body' }, (data.briefing || []).map((line, index) => h('p', { key: index }, line))),
+            h('div', { className: 'drp-quote', style: { borderLeftColor: 'var(--drp-seal)' } }, data.objective),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn ghost', onClick: onClose }, COPY.collapse),
+        ),
+      );
+    }
+
+    function CluesTab({ state, onOpenClue }) {
+      const slots = Array.isArray(state.clueSlots)
+        ? state.clueSlots
+        : (state.clues || []).map((clue) => ({ found: true, ...clue }));
+      if (!slots.length) return h('div', { className: 'drp-fileempty' }, COPY.empty_clues);
+      const found = slots.filter((slot) => slot.found).length;
+      return h(
+        'div',
+        null,
+        found ? null : h('div', { className: 'drp-filehint' }, COPY.empty_clues),
+        h(
+          'div',
+          { className: 'drp-filegrid' },
+          slots.map((slot, index) =>
+            slot.found
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'drp-print',
+                    key: `found-${index}`,
+                    style: { animationDelay: `${Math.min(index, 9) * 40}ms` },
+                    onClick: () => onOpenClue(slot),
+                  },
+                  slot.photo
+                    ? h('img', { src: slot.photo, alt: '', loading: 'lazy', decoding: 'async' })
+                    : h('span', { className: 'drp-printgap' }),
+                  h('span', { className: 'drp-printcap' }, slot.title),
+                )
+              : h(
+                  'div',
+                  { className: 'drp-print is-locked', key: `locked-${index}` },
+                  h('span', { className: 'drp-printlock' }, '?'),
+                  h('span', { className: 'drp-printcap locked' }, COPY.locked),
+                ),
+          ),
+        ),
+      );
+    }
+
+    function PlacesTab({ state, onInspect, busy }) {
+      const places = state.places || [];
+      if (!places.length) return h('div', { className: 'drp-fileempty' }, COPY.empty_places);
+      return h(
+        'div',
+        null,
+        places.map((place) =>
+          h(
+            'button',
+            { type: 'button', className: 'drp-placerow', key: place.id, disabled: busy, onClick: () => onInspect(place.id) },
+            h('span', { className: 'drp-placerowmain' },
+              h('span', { className: 'drp-placename' }, place.name),
+              h('span', { className: 'drp-placehint' }, place.hint),
+            ),
+            h('span', { className: 'drp-placestamp', 'data-done': place.inspected ? '1' : '0' },
+              place.inspected ? COPY.inspected : COPY.inspect),
+          ),
+        ),
+      );
+    }
+
+    function RecordsTab({ state }) {
+      const talks = state.talks || {};
+      const blocks = Object.entries(talks)
+        .map(([id, turns]) => {
+          const character = (state.characters || []).find((entry) => entry.id === id);
+          return {
+            id,
+            name: character ? character.name : id,
+            role: character ? character.role : '',
+            turns: turns.slice(-12),
+          };
+        })
+        .filter((block) => block.turns.length);
+      if (!blocks.length) return h('div', { className: 'drp-fileempty' }, COPY.empty_records);
+      return h(
+        'div',
+        null,
+        blocks.map((block) =>
+          h(
+            'div',
+            { className: 'drp-inlog', key: block.id },
+            h('div', { className: 'drp-inlogname' }, `${block.name} · ${block.role}`),
+            block.turns.map((turn, index) =>
+              h(
+                'div',
+                { key: index, className: `drp-inlogline ${turn.role === 'player' ? 'you' : 'them'}` },
+                turn.text,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    function CasebookSheet({ state, onClose, onInspect, onAccuse, onNoteClue, busy }) {
+      const [tab, setTab] = useState('clues');
+      const [detail, setDetail] = useState(null);
+      const tabs = [
+        { id: 'clues', label: COPY.tab_clues },
+        { id: 'places', label: COPY.tab_places },
+        { id: 'records', label: COPY.tab_records },
+      ];
+      const progress = state.progress || { cluesFound: 0, cluesTotal: 0, asked: 0 };
+      return h(
+        'div',
+        { className: 'drp-sheet drp-dossier' },
+        h('div', { className: 'drp-folder' },
+          h('div', { className: 'drp-filehead' },
+            h('div', { className: 'drp-fileseal' }, '卷', h('br'), '宗'),
+            h('div', { className: 'drp-filetitle' },
+              h('h2', { className: 'drp-serif' }, state.case.title),
+              h('span', null, `${progress.cluesFound}/${progress.cluesTotal} 条线索 · 问过 ${progress.asked} 轮`),
+            ),
+            h('button', { type: 'button', className: 'drp-fileclose', onClick: onClose, title: COPY.collapse },
+              COPY.collapse),
+          ),
+          h('div', { className: 'drp-filetabs' },
+            tabs.map((entry) =>
+              h('button', {
+                type: 'button',
+                key: entry.id,
+                className: 'drp-filetab',
+                'data-on': tab === entry.id ? '1' : '0',
+                onClick: () => setTab(entry.id),
+              }, entry.label),
+            ),
+          ),
+          h('div', { className: 'drp-filebody' },
+            tab === 'clues'
+              ? h(CluesTab, { state, onOpenClue: setDetail })
+              : tab === 'places'
+                ? h(PlacesTab, { state, onInspect, busy })
+                : h(RecordsTab, { state }),
+          ),
+          h('div', { className: 'drp-filefoot' },
+            h('button', {
+              type: 'button',
+              className: 'drp-stampbtn',
+              disabled: busy || Boolean(state.finished),
+              onClick: onAccuse,
+            }, COPY.accuse),
+          ),
+        ),
+        detail
+          ? h('div', { className: 'drp-printsheet', onClick: () => setDetail(null) },
+              h('button', {
+                type: 'button',
+                className: 'drp-fileclose',
+                style: { position: 'absolute', right: 16, top: 14, color: '#f3eee5', zIndex: 4, fontSize: 16 },
+                onClick: () => setDetail(null),
+                title: COPY.collapse,
+              }, '×'),
+              h('div', { className: 'drp-print', onClick: (event) => event.stopPropagation() },
+                detail.photo ? h('img', { src: detail.photo, alt: '', loading: 'eager' }) : null,
+                h('div', { className: 'drp-printnote' }, detail.text),
+                h('span', { className: 'drp-printcap' }, detail.source ? `来源 · ${detail.source}` : detail.title),
+                onNoteClue
+                  ? h('button', {
+                      type: 'button',
+                      className: 'drp-btn',
+                      style: { margin: '8px 4px 2px', width: 'calc(100% - 8px)' },
+                      onClick: () => onNoteClue(detail),
+                    }, COPY.note_clue)
+                  : null,
+              ),
+            )
+          : null,
+      );
+    }
+
+    /** A reply may open with one bracketed stage direction: （他把布叠好） */
+    function splitAction(text) {
+      const trimmed = String(text || '').trim();
+      if (!trimmed.startsWith('（')) return { action: null, body: trimmed };
+      const end = trimmed.indexOf('）');
+      if (end < 0 || end > 140) return { action: null, body: trimmed };
+      const body = trimmed.slice(end + 1).replace(/^\s+/, '');
+      if (!body) return { action: null, body: trimmed };
+      return { action: trimmed.slice(0, end + 1), body };
+    }
+
+    function Turn({ turn, name, animate, onNote }) {
+      const [play] = useState(() => animate);
+      const { action, body } = turn.role === 'character'
+        ? splitAction(turn.text)
+        : { action: null, body: turn.text };
+      const [shown, setShown] = useState(() => (play ? '' : body));
+      useEffect(() => {
+        if (!play) return undefined;
+        let cursor = 0;
+        setShown('');
+        const timer = setInterval(() => {
+          cursor += 2;
+          setShown(body.slice(0, cursor));
+          if (cursor >= body.length) clearInterval(timer);
+        }, 26);
+        return () => clearInterval(timer);
+      }, [body, play]);
+
+      if (turn.role === 'player') {
+        return h('div', { className: 'drp-turn you' },
+          h('span', { className: 'drp-turnhead' }, COPY.you),
+          h('div', { className: 'drp-turntext' }, turn.text));
+      }
+      return h('div', { className: 'drp-turn them' },
+        h('span', { className: 'drp-turnhead' },
+          h('span', null, name),
+          onNote
+            ? h('button', {
+                type: 'button',
+                className: 'drp-turnnote',
+                title: COPY.note_add,
+                onClick: () => onNote(turn),
+              }, COPY.note_add)
+            : null,
+        ),
+        action ? h('div', { className: 'drp-turnaction' }, action) : null,
+        h('div', { className: 'drp-turntext' }, shown || '　'),
+        (turn.clueIds || []).length ? h('span', { className: 'drp-stamp' }, `+${turn.clueIds.length} ${COPY.new_clue}`) : null);
+    }
+
+    function TalkView({ state, character, onBack, onAsk, onNote, busy }) {
+      const turns = (state.talks || {})[character.id] || [];
+      const run = state.run;
+      const scrollRef = useRef(null);
+      const [draft, setDraft] = useState('');
+      const inputRef = useRef(null);
+      const [viewing, setViewing] = useState(null);
+      const [waiting] = useState(() => COPY.waiting[Math.floor(Math.random() * COPY.waiting.length)]);
+      // Evidence this witness has let slip, pinned above the transcript.
+      const evidence = (state.clues || []).filter((clue) => clue.source === character.name);
+
+      useEffect(() => {
+        const node = scrollRef.current;
+        if (node) node.scrollTop = node.scrollHeight;
+      }, [turns.length, run && run.phase]);
+
+      useEffect(() => {
+        if (inputRef.current) inputRef.current.focus();
+      }, [character.id]);
+
+      const canSend = !busy && !run && draft.trim().length > 0;
+      const send = () => {
+        if (!canSend) return;
+        const question = draft.trim();
+        setDraft('');
+        onAsk(character.id, question);
+      };
+      const suggestions = [
+        '昨晚十点你在哪里？',
+        '沈先生最近有什么反常的地方？',
+        '这栋房子里的钥匙，谁手上都有？',
+      ];
+
+      return h('div', { className: 'drp-talk' },
+        h('div', { className: 'drp-talkhead' },
+          h('div', { className: 'drp-talkinfo' },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+              h('button', { type: 'button', className: 'drp-iconbtn', onClick: onBack, title: COPY.back }, '←'),
+              h('span', { className: 'drp-talkname' }, character.name),
+            ),
+            h('div', { className: 'drp-talkrole' }, character.role),
+            character.scene ? h('div', { className: 'drp-talkscene' }, character.scene) : null,
+          ),
+        character.portrait
+            ? h('div', { className: 'drp-talkpic' },
+                h('img', { src: character.portrait, alt: '', loading: 'eager' }))
+            : null,
+        ),
+        evidence.length
+          ? h('div', { className: 'drp-evidence' },
+              h('span', { className: 'drp-evlabel' }, COPY.evidence),
+              evidence.map((clue, index) =>
+                h('button', {
+                  type: 'button',
+                  className: 'drp-evthumb',
+                  key: `${clue.id}-${index}`,
+                  onClick: () => setViewing(clue),
+                  title: clue.title,
+                },
+                clue.photo
+                  ? h('img', { src: clue.photo, alt: '', loading: 'lazy', decoding: 'async' })
+                  : h('span', { className: 'drp-evthumbgap' }, '◻'),
+                h('span', { className: 'drp-evcap' }, clue.title),
+                ),
+              ),
+            )
+          : null,
+        h('div', { className: 'drp-chat', ref: scrollRef },
+          turns.length
+            ? turns.map((turn, index) => {
+                const animate = turn.role === 'character' && !reducedMotion()
+                  && typeof turn.at === 'string' && !typed.has(turn.at);
+                if (animate) typed.add(turn.at);
+                return h(Turn, {
+                  key: `${turn.at || index}-${index}`,
+                  turn,
+                  name: character.name,
+                  animate,
+                  onNote,
+                });
+              })
+            : h('div', { className: 'drp-empty' }, `${character.name}在等你先开口。`),
+          run
+            ? h('div', { className: 'drp-running', role: 'status', 'aria-live': 'polite',
+                style: { position: 'static', marginTop: 10 } },
+                h('span', null,
+                  phaseText(run, state.characters, waiting),
+                  h('span', { className: 'drp-dots' }, h('i'), h('i'), h('i')),
+                ),
+              )
+            : null,
+        ),
+        h('div', { className: 'drp-compose' },
+          !run && !turns.length
+            ? h('div', { className: 'drp-chips' },
+                suggestions.map((text) =>
+                  h('button', { type: 'button', className: 'drp-chip', key: text, onClick: () => setDraft(text) }, text),
+                ),
+              )
+            : null,
+          h('div', { className: 'drp-inputrow' },
+            h('textarea', {
+              ref: inputRef,
+              className: 'drp-input',
+              placeholder: COPY.ask_placeholder,
+              value: draft,
+              rows: 1,
+              onChange: (event) => setDraft(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  send();
+                }
+              },
+              disabled: Boolean(run) || busy,
+            }),
+            h('button', { type: 'button', className: 'drp-send', onClick: send, disabled: !canSend, title: COPY.send }, COPY.send),
+          ),
+          h('div', { className: 'drp-hint' }, 'Enter 发送 · Shift+Enter 换行'),
+        ),
+        viewing
+          ? h('div', { className: 'drp-evevidence', onClick: () => setViewing(null) },
+              h('div', { className: 'drp-evevcard', onClick: (event) => event.stopPropagation() },
+                viewing.photo ? h('img', { src: viewing.photo, alt: '', loading: 'eager' }) : null,
+                h('div', { className: 'drp-evevtitle' }, viewing.title),
+                h('div', { className: 'drp-evevtext' }, viewing.text),
+              ),
+            )
+          : null,
+      );
+    }
+
+    function NotebookSheet({ state, busy, onClose, onDelete }) {
+      const notes = (state.notes || []).slice().reverse();
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, COPY.notebook),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody drp-notebook' },
+          notes.length
+            ? h('div', { className: 'drp-notepage' },
+                notes.map((note) =>
+                  h('div', { className: 'drp-noteitem', key: note.id },
+                    note.text,
+                    h('span', { className: 'drp-notemeta' },
+                      `${note.source || COPY.notebook} · ${clock(note.at)}`,
+                      h('button', {
+                        type: 'button',
+                        className: 'drp-notedel',
+                        disabled: busy,
+                        onClick: () => onDelete(note.id),
+                      }, COPY.note_erase),
+                    ),
+                  ),
+                ),
+              )
+            : h('div', { className: 'drp-fileempty' }, COPY.empty_notes),
+        ),
+      );
+    }
+
+    function SearchSheet({ state, busy, onClose, onSubmit }) {
+      const [analysis, setAnalysis] = useState('');
+      const ready = !busy && analysis.trim().length >= 12;
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, COPY.search),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.cancel }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-pad' },
+            h('div', { className: 'drp-quote' }, COPY.search_hint),
+            h('textarea', {
+              className: 'drp-textarea',
+              style: { minHeight: 140 },
+              value: analysis,
+              placeholder: COPY.search_placeholder,
+              onChange: (event) => setAnalysis(event.target.value),
+            }),
+            h('div', { className: 'drp-stats', style: { marginTop: 12 } },
+              h('div', null,
+                h('b', null, String((state.progress && state.progress.cluesFound) || 0)),
+                `/${(state.case && state.case.clueTotal) || 0} 已发现`,
+              ),
+            ),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn ghost', onClick: onClose }, COPY.cancel),
+          h('button', {
+            type: 'button',
+            className: 'drp-btn primary',
+            disabled: !ready,
+            onClick: () => onSubmit(analysis.trim()),
+          }, analysis.trim().length && !ready ? COPY.search_too_short : COPY.search_go),
+        ),
+      );
+    }
+
+    function SearchResultSheet({ result, onClose }) {
+      if (!result) return null;
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, result.found ? COPY.search_found : COPY.search),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-pad' },
+            h('div', { className: 'drp-body' }, h('p', null, result.line)),
+            result.found
+              ? h('div', { className: 'drp-clue', style: { marginTop: 12 } },
+                  result.found.photo
+                    ? h('img', { className: 'drp-cluephoto', src: result.found.photo, alt: '', loading: 'eager' })
+                    : null,
+                  h('div', { className: 'drp-cluetitle' }, result.found.title),
+                  h('div', { className: 'drp-cluetext' }, result.found.text),
+                )
+              : h('div', { className: 'drp-quote', style: { marginTop: 12 } }, COPY.search_stuck),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn', onClick: onClose }, COPY.collapse),
+        ),
+      );
+    }
+
+    function SceneSheet({ scene, onClose }) {
+      return h('div', { className: 'drp-sheet drp-dossier' },
+        h('div', { className: 'drp-folder' },
+          h('div', { className: 'drp-filehead' },
+            h('div', { className: 'drp-fileseal' }, '现', h('br'), '场'),
+            h('div', { className: 'drp-filetitle' },
+              h('h2', { className: 'drp-serif' }, scene.name),
+              h('span', null, scene.hint || ''),
+            ),
+            h('button', { type: 'button', className: 'drp-fileclose', onClick: onClose, title: COPY.collapse },
+              COPY.collapse),
+          ),
+          h('div', { className: 'drp-filebody' },
+            h('div', { className: 'drp-pad' },
+              h('div', { className: 'drp-body' },
+                String(scene.text || '').split('\n').filter((line) => line.trim()).map((line, index) =>
+                  h('p', {
+                    key: index,
+                    style: /^(【|新线索)/.test(line)
+                      ? { color: '#a8342a', fontSize: '11px', letterSpacing: '.1em', marginTop: '14px' }
+                      : undefined,
+                  }, line),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    function ConfrontSheet({ state, onClose, onSubmit, busy }) {
+      const excluded = state.excluded || [];
+      const open = (state.characters || []).filter((character) => !excluded.includes(character.id));
+      const [suspect, setSuspect] = useState('');
+      const [evidence, setEvidence] = useState([]);
+      const [reasoning, setReasoning] = useState('');
+      const clues = state.clues || [];
+      const ready = Boolean(suspect) && evidence.length > 0 && !busy;
+
+      const toggle = (id) => {
+        setEvidence((current) => {
+          if (current.includes(id)) return current.filter((entry) => entry !== id);
+          if (current.length >= 3) return current;
+          return [...current, id];
+        });
+      };
+
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, COPY.confront_title),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.cancel }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-pad' },
+            h('div', { className: 'drp-quote' }, COPY.accuse_hint),
+            h('div', { className: 'drp-field' },
+              h('label', { className: 'drp-label' }, COPY.confront_pick),
+              h('div', { className: 'drp-picks' },
+                open.map((character) =>
+                  h('button', {
+                    type: 'button',
+                    key: character.id,
+                    className: 'drp-pick',
+                    'data-on': suspect === character.id ? '1' : '0',
+                    onClick: () => setSuspect(character.id),
+                  },
+                  h('img', { src: character.portrait || '', alt: '', loading: 'lazy' }),
+                  h('span', null, character.name),
+                  ),
+                ),
+              ),
+            ),
+            h('div', { className: 'drp-field' },
+              h('label', { className: 'drp-label' }, `${COPY.confront_evidence} · ${evidence.length}/3`),
+              clues.length
+                ? h('div', { className: 'drp-evlist' },
+                    clues.map((clue) =>
+                      h('button', {
+                        type: 'button',
+                        key: clue.id,
+                        className: 'drp-evitem',
+                        'data-on': evidence.includes(clue.id) ? '1' : '0',
+                        onClick: () => toggle(clue.id),
+                      },
+                      clue.photo ? h('img', { src: clue.photo, alt: '', loading: 'lazy' }) : h('span', { className: 'drp-evnoimg' }, '◻'),
+                      h('span', { className: 'drp-evtext' }, clue.title),
+                      h('span', { className: 'drp-evmark' }, evidence.includes(clue.id) ? '✓' : ''),
+                      ),
+                    ),
+                  )
+                : h('div', { className: 'drp-quote' }, COPY.confront_evidence_empty),
+            ),
+            h('div', { className: 'drp-field' },
+              h('label', { className: 'drp-label' }, COPY.confront_reasoning),
+              h('textarea', {
+                className: 'drp-textarea',
+                value: reasoning,
+                onChange: (event) => setReasoning(event.target.value),
+                placeholder: COPY.confront_reasoning_ph,
+              }),
+            ),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn ghost', onClick: onClose }, COPY.cancel),
+          h('button', {
+            type: 'button',
+            className: 'drp-btn primary',
+            disabled: !ready,
+            onClick: () => onSubmit({ suspect, evidence, reasoning: reasoning.trim() }),
+          }, ready ? COPY.confront_go : (!suspect ? COPY.confront_need_suspect : COPY.confront_need_evidence)),
+        ),
+      );
+    }
+
+    function ConfrontResultSheet({ result, onClose }) {
+      if (!result) return null;
+      const verdictLine = result.verdict === 'collapse'
+        ? COPY.confront_collapse
+        : result.verdict === 'wrong'
+          ? COPY.confront_wrong
+          : COPY.confront_slip;
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, `${COPY.confront_title} · ${result.suspectName || ''}`),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-pad' },
+            (result.evidence || []).length
+              ? h('div', { className: 'drp-evrow' },
+                  result.evidence.map((clue) =>
+                    h('div', { className: 'drp-evc', key: clue.id },
+                      clue.photo ? h('img', { src: clue.photo, alt: '' }) : null,
+                      h('span', null, clue.title),
+                    ),
+                  ),
+                )
+              : null,
+            h('div', { className: 'drp-quote', style: { marginTop: 12 } }, COPY.confront_turned),
+            h('div', { className: 'drp-body' },
+              String(result.line || '').split('\n').filter((line) => line.trim()).map((line, index) => {
+                const action = /^（.*）$/.test(line.trim());
+                return h('p', { key: index, style: action ? { fontStyle: 'italic', color: 'var(--dsw-alias-label-secondary)' } : undefined }, line);
+              }),
+            ),
+            h('div', { className: 'drp-quote', style: { marginTop: 12, borderLeftColor: 'var(--dsw-alias-border-l2)' } }, verdictLine),
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn', onClick: onClose }, COPY.collapse),
+        ),
+      );
+    }
+
+    function EndingView({ state, onRestart, busy }) {
+      const finished = state.finished;
+      const solution = finished.solution || {};
+      const sealed = finished.ending === 'perfect';
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheetbody' },
+          h('div', { className: 'drp-ending' },
+            h('div', { className: 'drp-sealbig drp-serif' }, sealed ? COPY.sealed : COPY.unsolved),
+            h('div', { className: 'drp-kicker' }, COPY.ending_kicker),
+            h('h1', { className: 'drp-ending-title drp-serif' }, finished.title),
+            h('div', { className: 'drp-ending-body' }, finished.body),
+            h('hr', { style: { border: 0, borderTop: '1px solid var(--drp-hair)', margin: '16px 0' } }),
+            h('div', { className: 'drp-kicker' }, COPY.solution),
+            h('div', { className: 'drp-body', style: { marginTop: 9, fontSize: 12.5 } },
+              h('p', null, `凶手：${solution.culprit || '—'}`),
+              solution.method ? h('p', null, solution.method) : null,
+              solution.escape ? h('p', null, solution.escape) : null,
+              solution.alibi ? h('p', null, solution.alibi) : null,
+              solution.motive ? h('p', null, solution.motive) : null,
+            ),
+            (solution.timeline || []).length
+              ? h('div', null,
+                  h('div', { className: 'drp-kicker', style: { marginTop: 16 } }, COPY.timeline),
+                  h('ul', { className: 'drp-tl' }, solution.timeline.map((line, index) => h('li', { key: index }, line))),
+                )
+              : null,
+          ),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn', disabled: busy, onClick: onRestart }, COPY.again),
+        ),
+      );
+    }
+
+    function SaveSheet({ state, busy, onClose, onOpen, onNew, onDelete }) {
+      const [confirm, setConfirm] = useState(null);
+      const saves = state.saves || [];
+      const total = (state.case && state.case.clueTotal) || 0;
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, COPY.saves),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody' },
+          saves.length
+            ? saves.map((save) =>
+                h('div', { className: `drp-saverow${save.current ? ' is-current' : ''}`, key: save.id },
+                  h('button', {
+                    type: 'button',
+                    className: 'drp-savemain',
+                    disabled: busy || save.current,
+                    onClick: () => onOpen(save.id),
+                  },
+                  h('b', null, save.label),
+                  h('span', null, `${save.clues}/${total} 条线索 · 问过 ${save.asked} 轮`),
+                  save.finished ? h('em', null, '已结案') : null,
+                  ),
+                  h('div', { className: 'drp-saveacts' },
+                    save.current ? h('span', { className: 'drp-savecur' }, COPY.current) : null,
+                    h('button', {
+                      type: 'button',
+                      className: 'drp-savedel',
+                      onClick: () => {
+                        if (confirm === save.id) {
+                          setConfirm(null);
+                          onDelete(save.id);
+                          return;
+                        }
+                        setConfirm(save.id);
+                      },
+                    }, confirm === save.id ? COPY.delete_confirm : COPY.delete),
+                  ),
+                ),
+              )
+            : h('div', { className: 'drp-fileempty' }, COPY.no_saves),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn primary', disabled: busy, onClick: onNew }, COPY.new_save),
+        ),
+      );
+    }
+
+    function Panel(props) {
+      if (props && typeof props.sessionId === 'string' && props.sessionId) knownSessionId = props.sessionId;
+      const { state, error, setError, loading, refresh } = useGame();
+      const [busy, setBusy] = useState(false);
+      const [menuOpen, setMenuOpen] = useState(false);
+      const [sheet, setSheet] = useState(null);
+      const [profileId, setProfileId] = useState(null);
+      const [talking, setTalking] = useState(null);
+      const [sceneSheet, setSceneSheet] = useState(null);
+      const [searchResult, setSearchResult] = useState(null);
+      const [awaitingSearch, setAwaitingSearch] = useState(false);
+      const [confrontResult, setConfrontResult] = useState(null);
+      const [awaitingConfront, setAwaitingConfront] = useState(false);
+      const prevRun = useRef(false);
+      const [seenAt, setSeenAt] = useState({});
+      const [waiting] = useState(() => COPY.waiting[Math.floor(Math.random() * COPY.waiting.length)]);
+
+      // Escape backs out of whatever layer is on top — one layer per press.
+      useEffect(() => {
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return;
+          if (sceneSheet) { setSceneSheet(null); return; }
+          if (sheet) { setSheet(null); return; }
+          if (profileId) { setProfileId(null); return; }
+          if (talking) { setTalking(null); return; }
+          if (menuOpen) setMenuOpen(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [sceneSheet, sheet, profileId, talking, menuOpen]);
+
+      const run = useCallback(async (fn) => {
+        setBusy(true);
+        try {
+          await fn();
+        } catch (err) {
+          setError((err && err.message) || String(err));
+        } finally {
+          setBusy(false);
+        }
+      }, [setError]);
+
+      // Show the search outcome only for a search this panel started — an old
+      // result must not pop up every time the panel mounts.
+      useEffect(() => {
+        const active = Boolean(state && state.run && state.run.active);
+        if (prevRun.current && !active && awaitingSearch && state && state.lastSearch) {
+          setAwaitingSearch(false);
+          setSearchResult(state.lastSearch);
+        }
+        if (prevRun.current && !active && awaitingConfront && state && state.lastConfrontation) {
+          setAwaitingConfront(false);
+          setConfrontResult(state.lastConfrontation);
+        }
+        prevRun.current = active;
+      }, [state, awaitingSearch, awaitingConfront]);
+
+      if (loading) {
+        return h('div', { className: 'drp-root' }, h(Style), h('div', { className: 'drp-empty' }, COPY.loading));
+      }
+      if (!state) {
+        return h('div', { className: 'drp-root' }, h(Style),
+          h('div', { className: 'drp-empty' }, error ? `${COPY.error_prefix}${error}` : COPY.no_session));
+      }
+
+      const clearLayers = () => {
+        setSheet(null);
+        setProfileId(null);
+        setTalking(null);
+        setMenuOpen(false);
+      };
+
+      const start = () => run(async () => {
+        await post('start', {});
+        clearLayers();
+        await refresh();
+      });
+
+      const newSave = () => run(async () => {
+        await post('save.new', {});
+        clearLayers();
+        await refresh();
+      });
+
+      const openSaveById = (saveId) => run(async () => {
+        await post('save.open', { saveId });
+        clearLayers();
+        await refresh();
+      });
+
+      const deleteSaveById = (saveId) => run(async () => {
+        await post('save.delete', { saveId });
+        await refresh();
+      });
+
+      const submitSearch = (analysis) => {
+        setSheet(null);
+        setAwaitingSearch(true);
+        void run(async () => {
+          await post('search', { analysis });
+          await refresh();
+        });
+      };
+
+      const addNote = (body, source) => run(async () => {
+        await post('note.add', { text: body, source });
+        await refresh();
+      });
+
+      const deleteNote = (noteId) => run(async () => {
+        await post('note.delete', { noteId });
+        await refresh();
+      });
+
+      const submitConfront = (payload) => {
+        setSheet(null);
+        setAwaitingConfront(true);
+        void run(async () => {
+          await post('confront', payload);
+          await refresh();
+        });
+      };
+
+      const ask = (characterId, question) => {
+        void run(async () => {
+          await post('ask', { character: characterId, question });
+          await refresh();
+        });
+      };
+
+      const inspect = (placeId) => run(async () => {
+        const result = await post('inspect', { place: placeId });
+        const place = state.places.find((entry) => entry.id === placeId);
+        setSceneSheet({
+          name: (place && place.name) || '现场',
+          hint: (place && place.hint) || '',
+          text: (result && result.text) || '',
+        });
+        await refresh();
+      });
+
+      const fullscreen = () => {
+        try {
+          if (clientCtx && clientCtx.sidebarRight && typeof clientCtx.sidebarRight.enterFullscreen === 'function') {
+            clientCtx.sidebarRight.enterFullscreen();
+          }
+        } catch (err) {
+          /* the column may be closing */
+        }
+        setMenuOpen(false);
+      };
+
+      const profile = profileId
+        ? (state.characters || []).find((entry) => entry.id === profileId)
+        : null;
+      const talkingCharacter = talking
+        ? (state.characters || []).find((entry) => entry.id === talking)
+        : null;
+
+      // A finished exchange that the player has not opened yet: the card says 新
+      // instead of silently updating behind the scene.
+      const lastAudit = state.lastExchange || null;
+      const recent = lastAudit
+        && Date.now() - new Date(lastAudit.at).getTime() < 180000
+        && seenAt[lastAudit.characterId] !== lastAudit.at
+        ? lastAudit
+        : null;
+      // Walking over to whoever was waiting spends the callout.
+      const clearCallout = (id) => {
+        if (!state.pending || state.pending.characterId !== id) return;
+        void post('seen', { characterId: id })
+          .then(() => refresh())
+          .catch(() => {});
+      };
+      const openCharacter = (id) => {
+        if (lastAudit && lastAudit.characterId === id) {
+          setSeenAt((prev) => ({ ...prev, [id]: lastAudit.at }));
+        }
+        clearCallout(id);
+        setProfileId(id);
+      };
+
+      if (state.finished) {
+        return h('div', { className: 'drp-root' }, h(Style),
+          h(EndingView, { state, onRestart: newSave, busy }));
+      }
+
+      return h('div', { className: 'drp-root' }, h(Style),
+        h(Scene, {
+          state,
+          busy,
+          menuOpen,
+          waiting,
+          onStart: start,
+          onOpenCasebook: () => setSheet('casebook'),
+          onOpenNotebook: () => setSheet('notes'),
+          onOpenMenu: () => setMenuOpen((value) => !value),
+          onOpenCharacter: openCharacter,
+          onOpenMe: () => setSheet('brief'),
+          onSearch: () => setSheet('search'),
+          onAccuse: () => setSheet('accuse'),
+          recent,
+          pending: state.pending || null,
+          onGoTo: (id) => {
+            clearCallout(id);
+            setTalking(id);
+          },
+        }),
+
+        menuOpen
+          ? h('div', { className: 'drp-sheet', style: { inset: 'auto 12px 96px auto', width: 190, height: 'auto',
+              border: '1px solid var(--drp-hair)', borderRadius: 3, overflow: 'hidden', zIndex: 7 } },
+              h('div', { style: { display: 'flex', flexDirection: 'column' } },
+                h('button', { type: 'button', className: 'drp-place', onClick: fullscreen }, COPY.fullscreen),
+                h('button', {
+                  type: 'button',
+                  className: 'drp-place',
+                  onClick: () => {
+                    setMenuOpen(false);
+                    setSheet('saves');
+                  },
+                }, COPY.saves),
+                h('button', {
+                  type: 'button',
+                  className: 'drp-place',
+                  onClick: () => setMenuOpen(false),
+                }, COPY.cancel),
+              ),
+            )
+          : null,
+
+        error ? h('div', { className: 'drp-sheet', style: { inset: 'auto 12px 12px 12px', height: 'auto', padding: 10,
+            border: '1px solid color-mix(in srgb,var(--drp-seal) 45%,transparent)', borderRadius: 3, zIndex: 8 } },
+            h('span', { style: { fontSize: 11.5, color: 'var(--drp-seal)' } }, `${COPY.error_prefix}${error}`),
+            h('button', { type: 'button', className: 'drp-iconbtn', style: { marginLeft: 'auto' },
+              onClick: () => setError(null) }, '×'))
+          : null,
+
+        sheet === 'casebook'
+          ? h(CasebookSheet, {
+              state,
+              busy,
+              onClose: () => setSheet(null),
+              onInspect: inspect,
+              onAccuse: () => setSheet('accuse'),
+              onNoteClue: (clue) => addNote(`${clue.title}：${clue.text}`, clue.source || COPY.tab_clues),
+            })
+          : null,
+
+        sheet === 'brief' ? h(BriefSheet, { state, onClose: () => setSheet(null) }) : null,
+
+        sheet === 'notes'
+          ? h(NotebookSheet, { state, busy, onClose: () => setSheet(null), onDelete: deleteNote })
+          : null,
+
+        sheet === 'search'
+          ? h(SearchSheet, { state, busy, onClose: () => setSheet(null), onSubmit: submitSearch })
+          : null,
+
+        searchResult
+          ? h(SearchResultSheet, { result: searchResult, onClose: () => setSearchResult(null) })
+          : null,
+
+        sheet === 'saves'
+          ? h(SaveSheet, {
+              state,
+              busy,
+              onClose: () => setSheet(null),
+              onOpen: openSaveById,
+              onNew: newSave,
+              onDelete: deleteSaveById,
+            })
+          : null,
+
+        sheet === 'accuse'
+          ? h(ConfrontSheet, { state, onClose: () => setSheet(null), onSubmit: submitConfront, busy })
+          : null,
+
+        confrontResult
+          ? h(ConfrontResultSheet, { result: confrontResult, onClose: () => setConfrontResult(null) })
+          : null,
+
+        profile
+          ? h(ProfileSheet, {
+              state,
+              character: profile,
+              busy,
+              onClose: () => setProfileId(null),
+              onTalk: (id) => {
+                if (lastAudit && lastAudit.characterId === id) {
+                  setSeenAt((prev) => ({ ...prev, [id]: lastAudit.at }));
+                }
+                clearCallout(id);
+                setProfileId(null);
+                setTalking(id);
+              },
+            })
+          : null,
+
+        talkingCharacter
+          ? h(TalkView, {
+              state,
+              character: talkingCharacter,
+              busy,
+              onBack: () => setTalking(null),
+              onAsk: ask,
+              onNote: (turn) => addNote(turn.text, talkingCharacter.name),
+            })
+          : null,
+
+        sceneSheet ? h(SceneSheet, { scene: sceneSheet, onClose: () => setSceneSheet(null) }) : null,
+      );
+    }
+
+    /* ------------------------------------------------------------- launcher */
+
+    function LauncherIcon(props) {
+      const size = props && Number.isFinite(props.size) ? props.size : 22;
+      return h('svg', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': true, fill: 'none' },
+        h('circle', { cx: 10.5, cy: 10.5, r: 6, stroke: 'currentColor', strokeWidth: 1.6 }),
+        h('path', { d: 'M15 15l4.5 4.5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }));
+    }
+
+    function Launcher() {
+      return h('button', {
+        type: 'button',
+        className: 'drp-launcher',
+        title: COPY.title,
+        'aria-label': COPY.title,
+        onClick: () => {
+          try {
+            clientCtx.sidebarRight.openTab(KIND);
+          } catch (error) {
+            /* the column may be busy */
+          }
+        },
+      }, h(LauncherIcon, { size: 13 }), COPY.title);
+    }
+
+    /* ---------------------------------------------------------- registration */
+
+    if (typeof window !== 'undefined' && typeof window.__DETECTIVE_RPG_HOOK__ === 'function') {
+      try {
+        window.__DETECTIVE_RPG_HOOK__({
+          Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab,
+          TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
+          NotebookSheet, Sheet,
+        });
+      } catch (error) {
+        /* the seam must never break the plugin */
+      }
+    }
+
+    function attempt(label, fn) {
+      try {
+        return fn();
+      } catch (error) {
+        try {
+          console.warn(`[detective-rpg] ${label} failed`, error);
+        } catch (ignored) {
+          /* no console */
+        }
+        return undefined;
+      }
+    }
+
+    return {
+      inject: ['slots', 'sidebarRight', 'sidebarRightTabs'],
+      apply(ctx) {
+        clientCtx = ctx;
+
+        attempt('tab-type', () =>
+          ctx.effect(() =>
+            ctx.sidebarRightTabs.register({
+              id: TAB_ID,
+              kind: KIND,
+              title: () => COPY.title,
+              guide: [{ id: 'open', order: 40, title: () => COPY.title, description: () => COPY.guide, icon: LauncherIcon }],
+              keepMounted: true,
+            }),
+          ),
+        );
+
+        attempt('tab-body', () =>
+          ctx.slots.inject('sidebar.right.pane.tab', () =>
+            ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, Panel),
+          ),
+        );
+
+        attempt('launcher', () =>
+          ctx.slots.inject('conversation.input.left', () =>
+            ctx.slots.register({ name: 'conversation.input.left', id: 'detective-rpg-launcher', order: 41 }, Launcher),
+          ),
+        );
+      },
+    };
+  },
+});

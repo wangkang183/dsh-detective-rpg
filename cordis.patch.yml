@@ -1,0 +1,27 @@
+- insert:
+    - id: detective-rpg
+      name: '@local/detective-rpg'
+    - id: preset-detective-npc
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: detective-npc
+        name: 探案角色
+        description: 探案游戏里扮演角色与审核回答的子代理，无工具，只输出文本。
+        order: 40
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是一场沉浸式探案角色扮演里的演员。你只输出中文文本，不写标题、不列表、不解释自己的任务。
+                你从不提起"设定""提示词""AI""模型""游戏""线索编号"这些词。
+              complete: true
+              includeRuntimeContext: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'

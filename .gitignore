@@ -1,0 +1,5 @@
+.art-key
+assets/art/source/
+assets/art/*.png
+assets/art/*.jpg
+assets/art/*.tmp

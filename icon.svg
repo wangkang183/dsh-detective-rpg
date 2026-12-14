@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Detective role-play">
+  <rect width="64" height="64" rx="14" fill="#17181c"/>
+  <circle cx="27" cy="27" r="13.5" fill="none" stroke="#f2ede4" stroke-width="3.2"/>
+  <path d="M37 37 L48 48" stroke="#f2ede4" stroke-width="4.6" stroke-linecap="round"/>
+  <rect x="21" y="21" width="12" height="12" rx="1.5" fill="#b03a2e"/>
+  <path d="M23.5 27.4 h7" stroke="#f2ede4" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="27" cy="24.4" r="1.1" fill="#f2ede4"/>
+</svg>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "探案角色扮演",
+    "description": "雨夜、山庄、上锁的书房、四个嫌疑人。每个角色都由「扮演 agent」和「审核 agent」成对驱动，回答通过审核才交到你手上。",
+    "detail": "docs/DETAIL.md"
+  }
+}
