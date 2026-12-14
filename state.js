@@ -171,7 +171,6 @@ function normalizeGame(raw, caseId) {
       .slice(-200),
     /** Minutes after 22:30. A confrontation costs 45; dawn at 05:30 is 420. */
     clock: Number.isFinite(game.clock) ? Math.max(0, Math.trunc(game.clock)) : 0,
-    excluded: uniqueList(game.excluded),
     attempts: (Array.isArray(game.attempts) ? game.attempts : [])
       .filter((row) => row && typeof row === 'object')
       .slice(-30),

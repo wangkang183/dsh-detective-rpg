@@ -151,17 +151,16 @@ window.__ModuleLoader__.load({
       accuse: '指认凶手',
       confront_title: '当面对质',
       confront_pick: '指认谁',
-      confront_evidence: '摆出证据（1–3 条）',
+      confront_evidence: '按槽位摆出证据',
       confront_evidence_empty: '你还没有能拿出来的东西。',
       confront_reasoning: '当面对他说的话（可留空）',
       confront_reasoning_ph: '告诉他，你是怎么把这件事想通的。',
       confront_go: '当面对质',
-      confront_need_evidence: '至少拿出一件证据',
+      confront_need_evidence: '把每一格证据摆齐',
       confront_need_suspect: '先选一个人',
-      confront_excluded: '排除',
+      confront_slot_pick: '点这里选证据',
       confront_clock: '离天亮',
       confront_slip: '他顶了回去——你拿出来的东西还不足以把他钉死。',
-      confront_wrong: '他的不在场证明站得住，这条线断了。',
       confront_collapse: '他没能再反驳。',
       confront_turned: '他的反应',
       search: '搜集证据',
@@ -172,7 +171,7 @@ window.__ModuleLoader__.load({
       search_found: '找到一样东西',
       search_stuck: '换个角度再想：谁做了什么，留下了什么。',
       search_running: ['你正在翻找', '你掀开了一块布', '你把手伸进灰里', '你蹲下来看地板缝'],
-      accuse_hint: '指认之后这一局就结束了。手上线索越全，结局越接近真相。',
+      accuse_hint: '从已掌握的线索里挑出三样，分别摆进三个槽位。摆错了他不会告诉你——一次指认耗掉大半晚，整晚只够试三次。',
       suspect: '凶手是',
       reasoning: '你的推理（可留空）',
       confirm_accuse: '确认指认',
@@ -284,11 +283,6 @@ window.__ModuleLoader__.load({
       .drp-castitem:hover .drp-castpic{transform:translateY(-3px);border-color:rgba(243,238,229,.6);
         box-shadow:0 12px 26px rgba(0,0,0,.55);}
       .drp-castitem[data-asked="1"] .drp-castpic{border-color:color-mix(in srgb,#b03a2e 70%,transparent);}
-      .drp-castitem[data-excluded="1"] .drp-castpic{filter:grayscale(1) brightness(.72);border-color:rgba(243,238,229,.16);}
-      .drp-castitem[data-excluded="1"] .drp-castname{color:rgba(243,238,229,.5);}
-      .drp-castexcl{position:absolute;left:4px;top:4px;z-index:1;font-size:10px;letter-spacing:.08em;
-        padding:1px 4px;border-radius:2px;background:rgba(6,8,10,.78);color:rgba(243,238,229,.6);
-        border:1px solid rgba(243,238,229,.22);}
       .drp-castname{font-size:11px;letter-spacing:.06em;font-family:ui-serif,'Songti SC',serif;
         text-shadow:0 1px 6px rgba(0,0,0,.8);white-space:nowrap;}
       .drp-glyph{display:flex;align-items:center;justify-content:center;width:100%;height:100%;
@@ -319,6 +313,17 @@ window.__ModuleLoader__.load({
       .drp-pick span{display:block;font-size:10px;letter-spacing:.06em;margin-top:3px;}
       .drp-pick[data-on="1"]{border-color:var(--drp-seal);box-shadow:0 0 0 1px var(--drp-seal) inset;}
       .drp-evlist{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto;}
+      .drp-slots{display:flex;flex-direction:column;gap:6px;}
+      .drp-slot{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--drp-hair);
+        background:transparent;color:inherit;font:inherit;text-align:left;padding:8px 9px;border-radius:2px;
+        cursor:pointer;}
+      .drp-slot:hover{background:var(--drp-soft);}
+      .drp-slot[data-on="1"]{border-color:var(--drp-seal);box-shadow:0 0 0 1px var(--drp-seal) inset;}
+      .drp-slotrole{flex:0 0 auto;min-width:46px;font-size:10px;letter-spacing:.14em;color:var(--drp-seal);}
+      .drp-slotclue{flex:1 1 auto;min-width:0;font-size:12px;line-height:1.3;color:var(--dsw-alias-label-secondary);}
+      .drp-slot[data-filled="1"] .drp-slotclue{color:var(--dsw-alias-label-primary);}
+      .drp-evtag{flex:0 0 auto;font-size:9.5px;letter-spacing:.06em;color:var(--drp-seal);
+        border:1px solid color-mix(in srgb,var(--drp-seal) 45%,transparent);border-radius:2px;padding:1px 4px;}
       .drp-evitem{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--drp-hair);
         background:transparent;color:inherit;font:inherit;text-align:left;padding:5px 7px;
         border-radius:2px;cursor:pointer;}
@@ -1029,7 +1034,6 @@ window.__ModuleLoader__.load({
                     className: 'drp-castitem',
                     key: character.id,
                     'data-asked': asked ? '1' : '0',
-                    'data-excluded': (state.excluded || []).includes(character.id) ? '1' : '0',
                     onClick: () => onOpenCharacter(character.id),
                   },
                   h(
@@ -1039,9 +1043,6 @@ window.__ModuleLoader__.load({
                       ? h('img', { src: character.portrait, alt: '', loading: 'lazy', decoding: 'async' })
                       : h('span', { className: 'drp-glyph' }, character.glyph || '·'),
                     asked ? h('span', { className: 'drp-castmark' }, '已问') : null,
-                    (state.excluded || []).includes(character.id)
-                      ? h('span', { className: 'drp-castexcl' }, COPY.confront_excluded)
-                      : null,
                     revealed.size ? h('span', { className: 'drp-castdot' }) : null,
                     callout && callout.characterId === character.id
                       ? h('span', { className: 'drp-castcall' }, '找你')
@@ -1695,20 +1696,25 @@ window.__ModuleLoader__.load({
     }
 
     function ConfrontSheet({ state, onClose, onSubmit, busy }) {
-      const excluded = state.excluded || [];
-      const open = (state.characters || []).filter((character) => !excluded.includes(character.id));
+      const open = state.characters || [];
+      const roles = (state.case && state.case.evidenceRoles) || [];
       const [suspect, setSuspect] = useState('');
-      const [evidence, setEvidence] = useState([]);
+      const [slots, setSlots] = useState(() => roles.map(() => ''));
+      const [active, setActive] = useState(0);
       const [reasoning, setReasoning] = useState('');
       const clues = state.clues || [];
-      const ready = Boolean(suspect) && evidence.length > 0 && !busy;
+      const byId = new Map(clues.map((clue) => [clue.id, clue]));
+      const ready = Boolean(suspect) && roles.length > 0 && slots.every(Boolean) && !busy;
 
-      const toggle = (id) => {
-        setEvidence((current) => {
-          if (current.includes(id)) return current.filter((entry) => entry !== id);
-          if (current.length >= 3) return current;
-          return [...current, id];
-        });
+      const assign = (clueId) => {
+        const next = slots.slice();
+        for (let index = 0; index < next.length; index += 1) {
+          if (next[index] === clueId) next[index] = '';
+        }
+        next[active] = clueId;
+        setSlots(next);
+        const empty = next.findIndex((id) => !id);
+        if (empty !== -1) setActive(empty);
       };
 
       return h('div', { className: 'drp-sheet' },
@@ -1737,22 +1743,44 @@ window.__ModuleLoader__.load({
               ),
             ),
             h('div', { className: 'drp-field' },
-              h('label', { className: 'drp-label' }, `${COPY.confront_evidence} · ${evidence.length}/3`),
+              h('label', { className: 'drp-label' }, COPY.confront_evidence),
+              h('div', { className: 'drp-slots' },
+                roles.map((role, index) => {
+                  const clue = byId.get(slots[index]);
+                  return h('button', {
+                    type: 'button',
+                    key: `${role}-${index}`,
+                    className: 'drp-slot',
+                    'data-on': active === index ? '1' : '0',
+                    'data-filled': clue ? '1' : '0',
+                    onClick: () => setActive(index),
+                  },
+                    h('span', { className: 'drp-slotrole' }, role),
+                    h('span', { className: 'drp-slotclue' }, clue ? clue.title : COPY.confront_slot_pick),
+                  );
+                }),
+              ),
+            ),
+            h('div', { className: 'drp-field' },
+              h('label', { className: 'drp-label' }, `为「${roles[active] || ''}」挑一件`),
               clues.length
                 ? h('div', { className: 'drp-evlist' },
-                    clues.map((clue) =>
-                      h('button', {
+                    clues.map((clue) => {
+                      const usedAt = slots.indexOf(clue.id);
+                      return h('button', {
                         type: 'button',
                         key: clue.id,
                         className: 'drp-evitem',
-                        'data-on': evidence.includes(clue.id) ? '1' : '0',
-                        onClick: () => toggle(clue.id),
+                        'data-on': slots[active] === clue.id ? '1' : '0',
+                        onClick: () => assign(clue.id),
                       },
-                      clue.photo ? h('img', { src: clue.photo, alt: '', loading: 'lazy' }) : h('span', { className: 'drp-evnoimg' }, '◻'),
-                      h('span', { className: 'drp-evtext' }, clue.title),
-                      h('span', { className: 'drp-evmark' }, evidence.includes(clue.id) ? '✓' : ''),
-                      ),
-                    ),
+                        clue.photo ? h('img', { src: clue.photo, alt: '', loading: 'lazy' }) : h('span', { className: 'drp-evnoimg' }, '◻'),
+                        h('span', { className: 'drp-evtext' }, clue.title),
+                        usedAt >= 0
+                          ? h('span', { className: 'drp-evtag' }, roles[usedAt] || '已用')
+                          : h('span', { className: 'drp-evmark' }, ''),
+                      );
+                    }),
                   )
                 : h('div', { className: 'drp-quote' }, COPY.confront_evidence_empty),
             ),
@@ -1773,19 +1801,17 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'drp-btn primary',
             disabled: !ready,
-            onClick: () => onSubmit({ suspect, evidence, reasoning: reasoning.trim() }),
+            onClick: () => onSubmit({ suspect, evidence: slots, reasoning: reasoning.trim() }),
           }, ready ? COPY.confront_go : (!suspect ? COPY.confront_need_suspect : COPY.confront_need_evidence)),
         ),
       );
     }
 
-    function ConfrontResultSheet({ result, onClose }) {
+    function ConfrontResultSheet({ result, roles, onClose }) {
       if (!result) return null;
       const verdictLine = result.verdict === 'collapse'
         ? COPY.confront_collapse
-        : result.verdict === 'wrong'
-          ? COPY.confront_wrong
-          : COPY.confront_slip;
+        : COPY.confront_slip;
       return h('div', { className: 'drp-sheet' },
         h('div', { className: 'drp-sheethead' },
           h('span', { className: 'drp-sheetname drp-serif' }, `${COPY.confront_title} · ${result.suspectName || ''}`),
@@ -1795,10 +1821,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'drp-pad' },
             (result.evidence || []).length
               ? h('div', { className: 'drp-evrow' },
-                  result.evidence.map((clue) =>
-                    h('div', { className: 'drp-evc', key: clue.id },
+                  result.evidence.map((clue, index) =>
+                    h('div', { className: 'drp-evc', key: `${clue.id}-${index}` },
                       clue.photo ? h('img', { src: clue.photo, alt: '' }) : null,
-                      h('span', null, clue.title),
+                      h('span', null, roles && roles[index] ? `${roles[index]} · ${clue.title}` : clue.title),
                     ),
                   ),
                 )
@@ -2293,7 +2319,11 @@ window.__ModuleLoader__.load({
           : null,
 
         confrontResult
-          ? h(ConfrontResultSheet, { result: confrontResult, onClose: () => setConfrontResult(null) })
+          ? h(ConfrontResultSheet, {
+              result: confrontResult,
+              roles: (state.case && state.case.evidenceRoles) || [],
+              onClose: () => setConfrontResult(null),
+            })
           : null,
 
         profile

@@ -148,6 +148,7 @@ const CASE = {
   scene: '停云山庄二层。',
   clueTotal: 15,
   characterTotal: 4,
+  evidenceRoles: ['手法', '不在场', '动机'],
 };
 
 const CLUES = [
@@ -203,7 +204,6 @@ function state(patch) {
     clock: 90,
     dawn: 420,
     clockLabel: '00:00',
-    excluded: [],
     lastConfrontation: null,
     timeline: [
       { id: 't_debt', at: '20:00', sort: 1200, kind: 'claim', who: 'shen', name: '沈砚', text: '因为钱和养父吵了一架。他承认缺钱，但说「缺钱不等于杀人」。' },
@@ -400,21 +400,16 @@ render('SceneSheet', registered.SceneSheet, {
 render('Confront', registered.ConfrontSheet, { state: S, onClose: () => {}, onSubmit: () => {}, busy: false });
 render('Timeline', registered.TimelineTab, { state: S });
 render('Timeline(empty)', registered.TimelineTab, { state: state({ timeline: [] }) });
-render('Confront(excl)', registered.ConfrontSheet, {
-  state: state({ excluded: ['lin'] }),
-  onClose: () => {},
-  onSubmit: () => {},
-  busy: false,
-});
 render('ConfrontResult', registered.ConfrontResultSheet, {
   result: {
     at: '2026-12-14T05:00:00.000Z',
     suspectName: '周德海',
-    verdict: 'slip',
+    verdict: 'failed',
     line: '（他把手在围裙上擦了擦）\n您拿出来的这些，我认。可您证明不了我进过那间屋子。',
     evidence: [{ id: 'c_oil', title: '结膜的汤', photo: '/detective-rpg/art/clue-c_oil.webp' }],
     reasoning: '汤离过火。',
   },
+  roles: ['手法', '不在场', '动机'],
   onClose: () => {},
 });
 render('Ending', registered.EndingView, {

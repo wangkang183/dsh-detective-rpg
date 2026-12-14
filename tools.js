@@ -30,6 +30,7 @@ function sessionOf(exec) {
 }
 
 export function createTools(service) {
+  const roles = (service && service.evidenceRoles) || [];
   return [
     {
       name: 'detective_start',
@@ -120,14 +121,14 @@ export function createTools(service) {
     {
       name: 'detective_accuse',
       description:
-        '当面对质：指认一个嫌疑人，并把 1–3 件证据摆到桌上。关键证据要「当庭拿出」才算——只拿到不算。指对了但证据不足，他会脱身（不结束）；指错人，这个人被排除（不结束）。只有证据链闭合才结案；天亮（22:30→05:30，每次对质 45 分钟）则悬案。',
+        `当面对质：指认一个嫌疑人，并按「${roles.join(' / ')}」每个槽位各摆一件证据。每个槽位只能放一条线索；摆错或指错人都不结束、也不会告诉你错在哪——但一次对质会耗掉大半夜，一共只有三次机会（22:30→05:30，每次 140 分钟）。只有指认正确且每一格都对上才算结案，否则天亮就是悬案。`,
       parameters: parameters(
         {
-          suspect: { type: 'string', description: '被指认的凶手（角色名或 id）。已被排除的人不能再指。' },
+          suspect: { type: 'string', description: '被指认的凶手（角色名或 id）。' },
           evidence: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '摆上桌的证据：1–3 条，用线索标题或 id。',
+            type: 'object',
+            additionalProperties: { type: 'string' },
+            description: `把玩家摆出的线索按槽位填进对象：键是槽位名（${roles.join(' / ')}），值用线索标题或 id。`,
           },
           reasoning: { type: 'string', description: '玩家当面的推理，一两句话，会写进对质记录。' },
         },
@@ -136,9 +137,12 @@ export function createTools(service) {
       output: textOutput(),
       execute: async (args, exec) => {
         const { sessionId, agent } = sessionOf(exec);
+        const evidence = service.slotsFrom
+          ? service.slotsFrom(args && args.evidence)
+          : (Array.isArray(args && args.evidence) ? args.evidence : []);
         const result = await service.confront(sessionId, {
           suspect: args && args.suspect,
-          evidence: (args && args.evidence) || [],
+          evidence,
           reasoning: args && args.reasoning,
           parent: agent,
           signal: exec && exec.signal,

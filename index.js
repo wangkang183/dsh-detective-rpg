@@ -149,7 +149,22 @@ function publicCase(data) {
     scene: data.scene || '',
     clueTotal: Array.isArray(data.clues) ? data.clues.length : 0,
     characterTotal: Array.isArray(data.characters) ? data.characters.length : 0,
+    evidenceRoles: keyRolesOf(data),
   };
+}
+
+/**
+ * Labels for the evidence slots, one per solution key clue, in the same order.
+ * Only the labels leave the Host — which clue belongs in a slot is the puzzle.
+ */
+function keyRolesOf(data) {
+  const solution = data.solution || {};
+  const keyClues = Array.isArray(solution.keyClues) ? solution.keyClues : [];
+  const labels = Array.isArray(solution.keyRoles) ? solution.keyRoles : [];
+  return keyClues.map((_, index) => {
+    const label = typeof labels[index] === 'string' ? labels[index].trim() : '';
+    return label || `证据 ${index + 1}`;
+  });
 }
 
 function solutionView(data) {
@@ -406,7 +421,6 @@ function createService({ config, data, runs, errors, art }) {
       clock: game.clock || 0,
       dawn: DAWN,
       clockLabel: clockLabel(game.clock),
-      excluded: game.excluded || [],
       lastConfrontation: (() => {
         const rows = game.attempts || [];
         const last = rows[rows.length - 1];
@@ -415,7 +429,7 @@ function createService({ config, data, runs, errors, art }) {
         return {
           at: last.at,
           suspectName: last.suspectName,
-          verdict: last.verdict,
+          verdict: last.verdict === 'collapse' ? 'collapse' : 'failed',
           line: last.line,
           reasoning: last.reasoning || '',
           evidence: (last.evidence || [])
@@ -490,7 +504,9 @@ function createService({ config, data, runs, errors, art }) {
       `在场的人：${view.characters.map((entry) => `${entry.name}（${entry.role}）`).join('、')}`,
       `可以勘察：${view.places.map((entry) => entry.name).join('、')}`,
       '',
-      '用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质（要拿出证据）。右侧栏的「探案」面板是同一局游戏。',
+      view.case.evidenceRoles && view.case.evidenceRoles.length
+        ? `用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质——按「${view.case.evidenceRoles.join(' / ')}」每个槽位各摆一件证据。右侧栏的「探案」面板是同一局游戏。`
+        : '用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质。右侧栏的「探案」面板是同一局游戏。',
     ];
     return lines.join('\n');
   }
@@ -554,9 +570,13 @@ function createService({ config, data, runs, errors, art }) {
     return { text: lines.join('\n'), view };
   }
 
-  /** 22:30 → 05:30 is 420 minutes; a confrontation costs 45. */
+  /**
+   * 22:30 → 05:30 is 420 minutes; a confrontation costs 140, so the night
+   * holds at most three attempts. Losing one must hurt enough that trying
+   * every suspect in turn is not a strategy.
+   */
   const DAWN = 420;
-  const CONFRONT_COST = 45;
+  const CONFRONT_COST = 140;
 
   function clockLabel(minutes) {
     const total = 22 * 60 + 30 + Math.trunc(minutes || 0);
@@ -569,9 +589,11 @@ function createService({ config, data, runs, errors, art }) {
   }
 
   /**
-   * 对质: the player names a suspect and puts evidence on the table. The Host
-   * decides whether the accusation stands; the suspect only gets to react. A
-   * failed confrontation costs the night, never the game.
+   * 对质: the player names a suspect and fills one evidence slot per key role
+   * (手法 / 不在场 / 动机 in the bundled case). The Host decides whether the
+   * case holds; anything short of that gets the same answer. There is no
+   * "this person is innocent" verdict on purpose — that would let the player
+   * solve the mystery by accusing everyone in turn.
    */
   async function confront(sessionId, options) {
     const key = gameKey(sessionId);
@@ -584,15 +606,16 @@ function createService({ config, data, runs, errors, art }) {
     if ((game.clock || 0) >= DAWN) throw coded('finished', '天已经亮了，这一局结束了。');
 
     const suspect = requireCharacter(options && options.suspect);
-    if ((game.excluded || []).includes(suspect.id)) {
-      throw coded('bad-request', `${suspect.name}已经被排除，没有新证据之前不能再指认他。`);
-    }
 
-    const wanted = Array.isArray(options && options.evidence) ? options.evidence.slice(0, 3) : [];
+    const roles = keyRolesOf(data);
+    const wanted = Array.isArray(options && options.evidence) ? options.evidence.slice(0, roles.length || 1) : [];
+    if (roles.length && wanted.length !== roles.length) {
+      throw coded('bad-request', `对质要按「${roles.join(' / ')}」每个槽位各摆一件证据。`);
+    }
     const presented = [];
     for (const entry of wanted) {
       const needle = text(entry, 60);
-      if (!needle) throw coded('bad-request', '证据里有一条是空的。');
+      if (!needle) throw coded('bad-request', '有一格证据还是空的。');
       const clue = (data.clues || []).find(
         (item) => item.id === needle || item.title === needle,
       ) || (data.clues || []).find(
@@ -600,15 +623,17 @@ function createService({ config, data, runs, errors, art }) {
       );
       if (!clue) throw coded('bad-request', `没有这条证据：${needle}`);
       if (!game.clues.includes(clue.id)) throw coded('bad-request', `「${clue.title}」你还没有拿到。`);
-      if (!presented.some((item) => item.id === clue.id)) presented.push(clue);
+      if (presented.some((item) => item.id === clue.id)) {
+        throw coded('bad-request', `「${clue.title}」只能放在一格。`);
+      }
+      presented.push(clue);
     }
     if (!presented.length) throw coded('bad-request', '对质至少要拿出一件证据。');
 
     const solution = data.solution || {};
-    const keyClues = Array.isArray(solution.keyClues) ? solution.keyClues : [];
     const { verdict, correct, sufficient } = decideConfrontation({
       suspectId: suspect.id,
-      evidenceIds: presented.map((clue) => clue.id),
+      slots: presented.map((clue) => clue.id),
       solution,
     });
 
@@ -657,14 +682,9 @@ function createService({ config, data, runs, errors, art }) {
         if (verdict === 'collapse') {
           ending = 'perfect';
           draft.finished = { suspect: suspect.id, correct: true, ending: 'perfect', at };
-        } else {
-          if (verdict === 'wrong' && !draft.excluded.includes(suspect.id)) {
-            draft.excluded.push(suspect.id);
-          }
-          if (draft.clock >= DAWN) {
-            ending = 'unsolved';
-            draft.finished = { suspect: suspect.id, correct, ending: 'unsolved', at };
-          }
+        } else if (draft.clock >= DAWN) {
+          ending = 'unsolved';
+          draft.finished = { suspect: suspect.id, correct, ending: 'unsolved', at };
         }
       });
 
@@ -674,18 +694,10 @@ function createService({ config, data, runs, errors, art }) {
         '',
         verdict === 'collapse'
           ? `结局：${endingOf('perfect').title}`
-          : verdict === 'wrong'
-            ? `${suspect.name}的不在场证明站得住，这条线断了。`
-            : '他顶了回去——你拿出来的东西还不足以把他钉死。',
+          : '他顶了回去——你拿出来的东西还不足以把他钉死。',
       ];
       if (ending === 'unsolved') lines.push('', '天亮了，警察上山。');
       else if (!ending) lines.push('', `离天亮还有 ${left} 分钟。`);
-      if (verdict !== 'collapse' && correct && !sufficient) {
-        const missing = keyClues.filter((id) => !presented.some((clue) => clue.id === id));
-        // Say how many are missing, never which ones — naming them hands the
-        // player the answer key.
-        lines.push(`他还咬得住的，是 ${missing.length} 件没摆上桌的东西。`);
-      }
       return {
         verdict, correct, sufficient, line: reaction.line, ending, left,
         evidence: presented.map((clue) => ({ id: clue.id, title: clue.title, text: clue.text, photo: art.clues[clue.id] || null })),
@@ -1262,6 +1274,16 @@ export function apply(ctx, rowConfig) {
     try {
       definitions = createTools({
         caseTitle: data.title,
+        evidenceRoles: keyRolesOf(data),
+        /** Accept either an ordered array or a { role: clue } map from the tool call. */
+        slotsFrom: (evidence) => {
+          const roles = keyRolesOf(data);
+          if (Array.isArray(evidence)) return evidence.slice(0, roles.length);
+          if (evidence && typeof evidence === 'object') {
+            return roles.map((role) => (typeof evidence[role] === 'string' ? evidence[role] : ''));
+          }
+          return [];
+        },
         start: (sessionId, options) => service.start(sessionId, options),
         saves: (sessionId) => service.savesText(sessionId),
         status: (sessionId) => service.status(sessionId),

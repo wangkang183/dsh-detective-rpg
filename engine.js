@@ -547,21 +547,25 @@ export async function runExchange(options) {
 
 /**
  * The rule of a confrontation, kept pure so it can be tested on its own.
- * The suspect is either the culprit or not; the case only holds when every
- * key clue is actually on the table — holding it in the notebook is not enough.
+ *
+ * The player fills one evidence slot per key clue, in order (method, alibi,
+ * motive in the bundled case). The case only holds when the suspect is the
+ * culprit AND every slot holds that role's key clue. Anything else gets the
+ * same outcome — there is deliberately no "excluded" verdict, because telling
+ * the player a suspect is innocent turns the mystery into elimination.
  */
-export function decideConfrontation({ suspectId, evidenceIds, solution }) {
+export function decideConfrontation({ suspectId, slots, solution }) {
   const culprit = solution && solution.culprit;
   const keyClues = Array.isArray(solution && solution.keyClues) ? solution.keyClues : [];
-  const onTable = new Set(Array.isArray(evidenceIds) ? evidenceIds : []);
-  const keyOnTable = keyClues.filter((id) => onTable.has(id)).length;
+  const picks = Array.isArray(slots) ? slots : [];
   const correct = Boolean(culprit) && suspectId === culprit;
-  const sufficient = correct && keyClues.length > 0 && keyOnTable >= keyClues.length;
+  const matchedRoles = keyClues.filter((id, index) => picks[index] === id).length;
+  const caseHolds = keyClues.length > 0 && matchedRoles === keyClues.length;
   return {
     correct,
-    sufficient,
-    keyOnTable,
-    verdict: !correct ? 'wrong' : sufficient ? 'collapse' : 'slip',
+    sufficient: correct && caseHolds,
+    matchedRoles,
+    verdict: correct && caseHolds ? 'collapse' : 'failed',
   };
 }
 
@@ -572,11 +576,13 @@ export function decideConfrontation({ suspectId, evidenceIds, solution }) {
  * in the room the right thing to feel.
  */
 function confrontationSituation(verdict) {
-  return {
-    collapse: '他手上摆出来的东西已经把你的退路堵死了。你可以不认罪（沉默、笑、或者终于说出口），但你的否认已经站不住。写你崩掉的那一瞬间。',
-    slip: '他知道是你，但他拿出来的东西还不足以把你钉死。咬住这个漏洞，反问他凭什么，把话顶回去。',
-    wrong: '这件事不是你做的。这指控冒犯了你——可以冷淡地否认，也可以被激怒；给一个说得通的不在场证明。别认。',
-  }[verdict] || '这件事不是你做的。';
+  if (verdict === 'collapse') {
+    return '他手上摆出来的东西已经把你的退路堵死了。你可以不认罪（沉默、笑、或者终于说出口），但你的否认已经站不住。写你崩掉的那一瞬间。';
+  }
+  // One shared situation for every failed confrontation: the person denies the
+  // charge and pushes back. It must not depend on whether they did it — a
+  // suspect who sounds different when innocent would give the game away.
+  return '你被当众指认为凶手。你不承认——这没得商量。对方拿出来的东西还不足以把你钉死，咬住这一点，把话顶回去。别认罪，也别主动说破任何秘密。';
 }
 
 function confrontationPrompt({ data, game, character, verdict, evidence, reasoning, previous, fixes }) {
