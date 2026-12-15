@@ -474,7 +474,8 @@ window.__ModuleLoader__.load({
 
       /* ---- profile -------------------------------------------------------- */
       .drp-profile{position:relative;}
-      .drp-profilepic{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden;background:#0c0e11;}
+      .drp-profilepic{position:relative;width:100%;aspect-ratio:4/5;max-height:min(46vh,560px);
+        overflow:hidden;background:#0c0e11;}
       .drp-profilepic img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block;}
       .drp-profilepic:after{content:'';position:absolute;inset:0;
         background:linear-gradient(180deg,transparent 42%,rgba(6,8,10,.86) 100%);}
@@ -1178,13 +1179,15 @@ window.__ModuleLoader__.load({
                 h('div', null, h('b', null, String(asked)), COPY.ask_count(asked).replace(/^问过 /, '')),
                 h('div', null, h('b', null, String(revealed.size)), COPY.clue_count(revealed.size).replace(/ 条线索$/, '')),
               ),
-              h('button', { type: 'button', className: 'drp-btn primary', disabled: busy, onClick: () => onTalk(character.id) },
-                COPY.talk),
             ),
           ),
         ),
-        h('div', { className: 'drp-foot' },
+        // The way into the conversation stays pinned: a tall portrait must
+        // never push "问话" below the fold.
+        h('div', { className: 'drp-foot', style: { justifyContent: 'space-between' } },
           h('button', { type: 'button', className: 'drp-btn ghost', onClick: onClose }, COPY.back),
+          h('button', { type: 'button', className: 'drp-btn primary', disabled: busy, onClick: () => onTalk(character.id) },
+            COPY.talk),
         ),
       );
     }

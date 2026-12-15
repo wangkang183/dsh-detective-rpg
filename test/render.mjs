@@ -337,6 +337,33 @@ render('Profile(nopic)', registered.ProfileSheet, {
   onClose: () => {},
   onTalk: () => {},
 });
+/* The route into a conversation must stay pinned under a tall portrait. */
+{
+  const collect = (node, out = []) => {
+    if (Array.isArray(node)) {
+      node.forEach((child) => collect(child, out));
+    } else if (node && typeof node === 'object' && node[ELEMENT]) {
+      out.push(node);
+      (node.children || []).forEach((child) => collect(child, out));
+    }
+    return out;
+  };
+  const tree = registered.ProfileSheet({
+    state: S,
+    character: CHARACTERS[0],
+    busy: false,
+    onClose: () => {},
+    onTalk: () => {},
+  });
+  const all = collect(tree);
+  const isClass = (node, name) => typeof node.type === 'string' && String(node.props.className || '').split(/\s+/).includes(name);
+  const hasPrimary = (node) => collect(node).some((el) => el.type === 'button'
+    && String(el.props.className || '').split(/\s+/).includes('primary'));
+  const foot = all.find((node) => isClass(node, 'drp-foot'));
+  const body = all.find((node) => isClass(node, 'drp-sheetbody'));
+  if (!foot || !hasPrimary(foot)) throw new Error('the profile talk button is not pinned in the footer');
+  if (body && hasPrimary(body)) throw new Error('the profile talk button is still inside the scrolling body');
+}
 render('Brief', registered.BriefSheet, { state: S, onClose: () => {} });
 render('Notes', registered.NotebookSheet, {
   state: S,
