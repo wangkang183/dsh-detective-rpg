@@ -1,7 +1,6 @@
 {
-  "name": "@local/detective-rpg",
+  "name": "dsh-detective-rpg",
   "version": "0.2.0",
-  "private": true,
   "type": "module",
   "description": "探案角色扮演：每个角色由「扮演 agent + 审核 agent」成对驱动，右侧栏是案件面板。",
   "repository": {

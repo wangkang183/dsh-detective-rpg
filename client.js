@@ -8,7 +8,7 @@
  * actions to /detective-rpg/api.
  */
 window.__ModuleLoader__.load({
-  id: '@local/detective-rpg',
+  id: 'dsh-detective-rpg',
   factory(require) {
     'use strict';
 
@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useEffect, useRef, useCallback } = React;
 
-    const TAB_ID = '@local/detective-rpg';
+    const TAB_ID = 'dsh-detective-rpg';
     const KIND = 'detective-rpg';
     const ROUTE = '/detective-rpg/api';
     const POLL_MS = 900;

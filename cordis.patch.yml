@@ -1,6 +1,6 @@
 - insert:
     - id: detective-rpg
-      name: '@local/detective-rpg'
+      name: dsh-detective-rpg
     - id: preset-detective-npc
       name: '@deepseek-ai/dsh-agent-preset'
       config:
