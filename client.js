@@ -202,7 +202,8 @@ window.__ModuleLoader__.load({
         font-family:ui-sans-serif,system-ui,'PingFang SC','Microsoft YaHei',sans-serif;
       }
       /* ---- the full page opened from the left nav ------------------------- */
-      .drp-page{flex:1 1 auto;min-height:0;min-width:0;width:100%;display:flex;justify-content:center;
+      .drp-page{box-sizing:border-box;height:100%;min-height:0;min-width:0;width:100%;display:flex;justify-content:center;
+        padding-top:calc(28px + var(--dsh-frame-top-clearance,0px));
         background:radial-gradient(120% 80% at 50% 15%,#14171d 0%,#0a0c0f 58%,#060708 100%);overflow:hidden;}
       .drp-pageframe{position:relative;width:min(100%,580px);height:100%;min-height:0;display:flex;
         box-shadow:0 0 0 1px rgba(255,255,255,.05),0 24px 80px rgba(0,0,0,.55);}
