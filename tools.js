@@ -39,7 +39,7 @@ export function createTools(service) {
     {
       name: 'detective_start',
       description:
-        `开始探案游戏${caseList ? `（${caseList}）` : ''}。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。可传 case 指定周目或案件（id、周目名或标题都行），二周目要先解开前一段；不传就是当前案件。右侧栏的「探案」面板显示同一局游戏。`,
+        `开始探案游戏${caseList ? `（${caseList}）` : ''}。玩家说想玩探案、查案、角色扮演推理时调用。返回案件背景、在场人物和可以勘察的地点。可传 case 指定周目或案件（id、周目名或标题都行），二周目要先解开前一段；不传就是当前案件。左侧栏「探案」页面显示同一局游戏。`,
       parameters: parameters({
         restart: { type: 'boolean', description: 'true 表示另开一档从零开始；当前这一档会保留，之后用 detective_saves 可以看到。' },
         case: { type: 'string', description: '周目或案件，例如 tingyun / tingyun2 / 一周目 / 二周目 / 雨夜·停云山庄 Ⅱ。' },

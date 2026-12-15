@@ -111,16 +111,22 @@ const app = {
       return () => {};
     },
   },
-  sidebarRightTabs: { register: () => () => {} },
-  sidebarRight: { openTab: () => {}, mounted: { getSnapshot: () => 'session-test' } },
 };
 
 plugin.apply(app);
 
-const tabBody = slots.find(([options]) => options.name === 'sidebar.right.pane.tab');
-const launcher = slots.find(([options]) => options.name === 'conversation.input.left');
-if (!tabBody) throw new Error('no tab body registered');
-if (!launcher) throw new Error('no launcher registered');
+const mainPanel = slots.find(([options]) => options.name === 'main' && options.key === 'detective-rpg');
+const navRow = slots.find(([options]) => options.name === 'sidebar.panellist' && options.id === 'detective-rpg');
+if (!mainPanel) throw new Error('no main panel registered');
+if (!navRow) throw new Error('no left-nav entry registered');
+if (slots.some(([options]) => options.name === 'sidebar.right.pane.tab')) {
+  throw new Error('the right-sidebar tab must be gone');
+}
+if (slots.some(([options]) => options.name === 'conversation.input.left')) {
+  throw new Error('the composer launcher must be gone');
+}
+const navLabel = typeof navRow[0].label === 'function' ? navRow[0].label() : navRow[0].label;
+if (navLabel !== '探案') throw new Error(`unexpected nav label: ${navLabel}`);
 
 /* ---------------------------------------------------------------- fixtures */
 
@@ -463,7 +469,16 @@ render('Turn(action)', registered.Turn, {
   name: '周德海',
   animate: false,
 });
-render('Launcher', launcher[1], {});
+render('PageIcon', navRow[1], { size: 16, active: true });
+render('Page(empty)', registered.DetectivePage, {
+  useSessions: (selector) => selector({ ids: [], byId: {} }),
+});
+render('Page', registered.DetectivePage, {
+  useSessions: (selector) => selector({
+    ids: ['session-test'],
+    byId: { 'session-test': { id: 'session-test', retainedBy: { mainView: 1 }, updatedAt: 1 } },
+  }),
+});
 
 console.log(results.join('\n'));
 if (process.exitCode) {

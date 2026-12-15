@@ -16,29 +16,17 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useEffect, useRef, useCallback } = React;
 
-    const TAB_ID = 'dsh-detective-rpg';
-    const KIND = 'detective-rpg';
+    /** The left-nav / main-panel id. The sidebar row and the page share it. */
+    const PANEL_ID = 'detective-rpg';
     const ROUTE = '/detective-rpg/api';
     const POLL_MS = 900;
     /** Idle refresh so a question asked through the chat tools shows up here too. */
     const IDLE_POLL_MS = 2500;
 
-    let clientCtx = null;
     /** Lines already typewritten once, by their timestamp. */
     const typed = new Set();
 
     /* ------------------------------------------------------------------ api */
-
-    /** The slot passes its own Session id; the mounted-session read is a fallback. */
-    function fallbackSessionId() {
-      try {
-        const mounted = clientCtx && clientCtx.sidebarRight && clientCtx.sidebarRight.mounted;
-        const id = mounted && typeof mounted.getSnapshot === 'function' ? mounted.getSnapshot() : undefined;
-        return typeof id === 'string' ? id : '';
-      } catch (error) {
-        return '';
-      }
-    }
 
     async function request(op, body, sid) {
       const response = await fetch(ROUTE, {
@@ -98,7 +86,6 @@ window.__ModuleLoader__.load({
 
     const COPY = {
       title: '探案',
-      guide: '一桩上锁书房里的谋杀，四个各怀心事的人',
       intro_kicker: '私家侦探手记',
       start: '走进山庄',
       loading: '正在推开门…',
@@ -187,12 +174,11 @@ window.__ModuleLoader__.load({
       current: '当前',
       delete: '删除',
       delete_confirm: '确认删除',
-      fullscreen: '放大画面',
       menu: '更多',
       collapse: '收起',
       sealed: '真相',
       unsolved: '悬案',
-      no_session: '先在一个会话里打开这个面板。',
+      no_session: '先在左侧打开任意一个会话（或新建一个会话），探案就会接上它。',
       error_prefix: '出错了：',
       phase: {
         gate: '没有立刻回答',
@@ -215,6 +201,14 @@ window.__ModuleLoader__.load({
         color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);
         font-family:ui-sans-serif,system-ui,'PingFang SC','Microsoft YaHei',sans-serif;
       }
+      /* ---- the full page opened from the left nav ------------------------- */
+      .drp-page{flex:1 1 auto;min-height:0;min-width:0;width:100%;display:flex;justify-content:center;
+        background:radial-gradient(120% 80% at 50% 15%,#14171d 0%,#0a0c0f 58%,#060708 100%);overflow:hidden;}
+      .drp-pageframe{position:relative;width:min(100%,580px);height:100%;min-height:0;display:flex;
+        box-shadow:0 0 0 1px rgba(255,255,255,.05),0 24px 80px rgba(0,0,0,.55);}
+      .drp-pageframe > .drp-root{flex:1 1 auto;min-width:0;min-height:0;height:100%;}
+      .drp-pagenosession{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:28px;
+        text-align:center;font-size:12.5px;line-height:1.9;color:var(--dsw-alias-label-secondary);}
       .drp-serif{font-family:ui-serif,'Songti SC','Noto Serif SC','Source Han Serif SC',Georgia,serif;}
       .drp-kicker{font-size:10px;letter-spacing:.22em;color:var(--dsw-alias-label-secondary);text-transform:uppercase;}
 
@@ -832,11 +826,6 @@ window.__ModuleLoader__.load({
       .drp-tl li{position:relative;padding-left:14px;}
       .drp-tl li:before{content:'';position:absolute;left:0;top:9px;width:4px;height:4px;
         border:1px solid var(--dsw-alias-label-secondary);transform:rotate(45deg);opacity:.7;}
-
-      .drp-launcher{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:0;
-        border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:11px;
-        font-weight:600;cursor:pointer;opacity:.84;}
-      .drp-launcher:hover{background:var(--drp-soft);opacity:1;}
 
       @media (prefers-reduced-motion: reduce){
         .drp-rain i,.drp-turn,.drp-clue,.drp-tile,.drp-sheet,.drp-sealbig,.drp-dots i{animation:none!important;}
@@ -2081,9 +2070,7 @@ window.__ModuleLoader__.load({
     }
 
     function Panel(props) {
-      const sid = (props && typeof props.sessionId === 'string' && props.sessionId)
-        ? props.sessionId
-        : fallbackSessionId();
+      const sid = props && typeof props.sessionId === 'string' ? props.sessionId : '';
       const { state, error, setError, loading, refresh } = useGame(sid);
       const post = useCallback((op, body) => request(op, body, sid), [sid]);
       const [busy, setBusy] = useState(false);
@@ -2258,17 +2245,6 @@ window.__ModuleLoader__.load({
         await refresh();
       });
 
-      const fullscreen = () => {
-        try {
-          if (clientCtx && clientCtx.sidebarRight && typeof clientCtx.sidebarRight.enterFullscreen === 'function') {
-            clientCtx.sidebarRight.enterFullscreen();
-          }
-        } catch (err) {
-          /* the column may be closing */
-        }
-        setMenuOpen(false);
-      };
-
       const profile = profileId
         ? (state.characters || []).find((entry) => entry.id === profileId)
         : null;
@@ -2364,11 +2340,6 @@ window.__ModuleLoader__.load({
                   setSheet('saves');
                 },
               }, '切换 · 新开一档'),
-              h('button', {
-                type: 'button',
-                className: 'drp-noteitem',
-                onClick: fullscreen,
-              }, COPY.fullscreen),
               h('button', {
                 type: 'button',
                 className: 'drp-noteitem',
@@ -2471,29 +2442,52 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /* ------------------------------------------------------------- launcher */
+    /* ------------------------------------------------------------- page entry */
 
-    function LauncherIcon(props) {
-      const size = props && Number.isFinite(props.size) ? props.size : 22;
+    /** The icon the app sidebar draws for our global panel row. */
+    function PanelIcon(props) {
+      const size = props && Number.isFinite(props.size) ? props.size : 16;
       return h('svg', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': true, fill: 'none' },
         h('circle', { cx: 10.5, cy: 10.5, r: 6, stroke: 'currentColor', strokeWidth: 1.6 }),
         h('path', { d: 'M15 15l4.5 4.5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }));
     }
 
-    function Launcher() {
-      return h('button', {
-        type: 'button',
-        className: 'drp-launcher',
-        title: COPY.title,
-        'aria-label': COPY.title,
-        onClick: () => {
-          try {
-            clientCtx.sidebarRight.openTab(KIND);
-          } catch (error) {
-            /* the column may be busy */
-          }
-        },
-      }, h(LauncherIcon, { size: 13 }), COPY.title);
+    /**
+     * A main panel is not bound to a Session, so find the one the app is
+     * showing: the Session held in the main view, or the newest listed one.
+     * Calling this hook a Session the chat tools also use keeps the page and
+     * the conversation on the same game.
+     */
+    function useCurrentSessionId(useSessions) {
+      return useSessions((state) => {
+        const rows = Object.values((state && state.byId) || {});
+        const viewed = rows.find((row) => row && ((row.retainedBy && row.retainedBy.mainView) || 0) > 0);
+        if (viewed) return viewed.id;
+        let pick = '';
+        let stamp = -Infinity;
+        for (const row of rows) {
+          if (!row || !row.id || row.origin === 'subagent' || row.origin === 'side') continue;
+          const at = Number(row.updatedAt) || 0;
+          if (at > stamp) { stamp = at; pick = row.id; }
+        }
+        return pick;
+      }) || '';
+    }
+
+    /** The full-page panel: one centered game column beside the app sidebar. */
+    function DetectivePage(props) {
+      const useSessions = props && typeof props.useSessions === 'function'
+        ? props.useSessions
+        : (selector) => selector({ ids: [], byId: {} });
+      const sessionId = useCurrentSessionId(useSessions);
+      return h('div', { className: 'drp-page' },
+        h('div', { className: 'drp-pageframe' },
+          sessionId
+            ? h(Panel, { sessionId })
+            : h('div', { className: 'drp-root' }, h(Style),
+                h('div', { className: 'drp-pagenosession' }, COPY.no_session)),
+        ),
+      );
     }
 
     /* ---------------------------------------------------------- registration */
@@ -2503,7 +2497,7 @@ window.__ModuleLoader__.load({
         window.__DETECTIVE_RPG_HOOK__({
           Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
-          NotebookSheet, CaseSheet,
+          NotebookSheet, CaseSheet, DetectivePage, PanelIcon,
         });
       } catch (error) {
         /* the seam must never break the plugin */
@@ -2524,31 +2518,22 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'sidebarRight', 'sidebarRightTabs'],
+      inject: ['slots'],
       apply(ctx) {
-        clientCtx = ctx;
-
-        attempt('tab-type', () =>
-          ctx.effect(() =>
-            ctx.sidebarRightTabs.register({
-              id: TAB_ID,
-              kind: KIND,
-              title: () => COPY.title,
-              guide: [{ id: 'open', order: 40, title: () => COPY.title, description: () => COPY.guide, icon: LauncherIcon }],
-              keepMounted: true,
-            }),
+        attempt('main-panel', () =>
+          ctx.slots.inject('main', () =>
+            ctx.slots.register({ name: 'main', key: PANEL_ID }, DetectivePage),
           ),
         );
 
-        attempt('tab-body', () =>
-          ctx.slots.inject('sidebar.right.pane.tab', () =>
-            ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, Panel),
-          ),
-        );
-
-        attempt('launcher', () =>
-          ctx.slots.inject('conversation.input.left', () =>
-            ctx.slots.register({ name: 'conversation.input.left', id: 'detective-rpg-launcher', order: 41 }, Launcher),
+        attempt('sidebar-entry', () =>
+          ctx.slots.inject('sidebar.panellist', () =>
+            ctx.slots.register({
+              name: 'sidebar.panellist',
+              id: PANEL_ID,
+              order: 12,
+              label: () => COPY.title,
+            }, PanelIcon),
           ),
         );
       },

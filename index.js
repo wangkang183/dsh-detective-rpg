@@ -541,8 +541,8 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
       `可以勘察：${view.places.map((entry) => entry.name).join('、')}`,
       '',
       view.case.evidenceRoles && view.case.evidenceRoles.length
-        ? `用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质——按「${view.case.evidenceRoles.join(' / ')}」每个槽位各摆一件证据。右侧栏的「探案」面板是同一局游戏。`
-        : '用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质。右侧栏的「探案」面板是同一局游戏。',
+        ? `用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质——按「${view.case.evidenceRoles.join(' / ')}」每个槽位各摆一件证据。左侧栏「探案」打开的那一整页是同一局游戏。`
+        : '用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质。左侧栏「探案」打开的那一整页是同一局游戏。',
     ];
     return lines.join('\n');
   }
@@ -1469,7 +1469,7 @@ export function apply(ctx, rowConfig) {
           name: 'detective-rpg',
           order: 181,
           text: [
-            '探案游戏：用户说想玩探案、查案、推理或角色扮演时，告诉他右侧栏有「探案」面板；他也可以在对话里玩——用 detective_start 开局，',
+            '探案游戏：用户说想玩探案、查案、推理或角色扮演时，告诉他左侧栏有「探案」入口，点开是一整页案件界面；他也可以在对话里玩——用 detective_start 开局，',
             `目前有${catalog.map((entry) => `${entry.episode ? `${entry.episode} ` : ''}《${entry.title}》`).join('、')}；后面的周目要先解开前一段才能开，detective_start 传 case 可以换周目。`,
             'detective_talk 问话，detective_inspect 勘察，detective_search 搜证，detective_accuse 对质。问话要等十几秒，这时只说一句「他顿了顿」之类的过场；拿到台词就原样给玩家，',
             '不要提审核、子代理或任何幕后机制，也不要在面板已有进度时重复开局。',
