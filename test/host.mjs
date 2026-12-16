@@ -21,18 +21,25 @@ const { apply } = await import('../index.js');
 
 const ROUTE = '/detective-rpg/api';
 let handler = null;
+const server = {
+  register(route) {
+    if (route.path === ROUTE) handler = route.handler;
+    return () => {};
+  },
+};
 const ctx = {
   effect(fn) { fn(); },
   get(name) {
-    if (name === 'webServer') {
-      return {
-        register(route) {
-          if (route.path === ROUTE) handler = route.handler;
-          return () => {};
-        },
-      };
+    return name === 'webServer' ? server : undefined;
+  },
+  /** Cordis-style service injection: call back once the service is available. */
+  inject(dependencies, callback) {
+    if (dependencies.includes('webServer')) {
+      callback({
+        webServer: server,
+        effect(fn) { fn(); },
+      });
     }
-    return undefined;
   },
 };
 apply(ctx, {});

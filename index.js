@@ -1083,6 +1083,13 @@ function refusalOf(config, ctx, req) {
 
 /* --------------------------------------------------------------------- apply */
 
+/**
+ * Core services apply() reads directly. Cordis waits for them before calling
+ * apply, so the tools and the prompt snippet cannot be skipped by a startup
+ * ordering race. `webServer` is optional and injected separately inside apply.
+ */
+export const inject = ['tools', 'systemPrompt'];
+
 export function apply(ctx, rowConfig) {
   const config = { ...DEFAULTS, ...(rowConfig && typeof rowConfig === 'object' ? rowConfig : {}) };
   const cases = loadCases();
@@ -1169,9 +1176,14 @@ export function apply(ctx, rowConfig) {
 
   /* ---------------------------------------------------------------- routes */
 
-  const server = typeof ctx.get === 'function' ? ctx.get('webServer') : undefined;
-  if (server && typeof server.register === 'function') {
-    ctx.effect(() =>
+  // The web server is optional and can start after this plugin (the game also
+  // works from chat alone). Wait for the service instead of sampling it once
+  // during apply: sampled too early, every route stays unregistered and the
+  // page answers 404.
+  ctx.inject(['webServer'], (webCtx) => {
+    const server = webCtx.webServer;
+    if (!server || typeof server.register !== 'function') return;
+    webCtx.effect(() =>
       server.register({
         kind: 'exact',
         path: ROUTE,
@@ -1185,7 +1197,7 @@ export function apply(ctx, rowConfig) {
 
     // One exact route per generated image: no prefix router, no path traversal.
     for (const [name, file] of art.files) {
-      ctx.effect(() =>
+      webCtx.effect(() =>
         server.register({
           kind: 'exact',
           path: `${ROUTE_ART}/${name}`,
@@ -1207,7 +1219,7 @@ export function apply(ctx, rowConfig) {
         }),
       );
     }
-  }
+  });
 
   async function handleRequest(req, res) {
     const refusal = refusalOf(config, ctx, req);
