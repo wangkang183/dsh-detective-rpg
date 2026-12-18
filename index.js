@@ -361,6 +361,7 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
         portrait: art.characters[entry.id] || null,
         scene: entry.scene || '',
         public: entry.public,
+        witness: entry.witness === true,
       })),
       places: (data.places || []).map((entry) => ({
         id: entry.id,
@@ -761,6 +762,7 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
     if ((game.clock || 0) >= DAWN) throw coded('finished', '天已经亮了，这一局结束了。');
 
     const suspect = requireCharacter(options && options.suspect);
+    if (suspect.witness) throw coded('bad-request', `${suspect.name}不是嫌疑人。`);
 
     const roles = keyRolesOf(data);
     const wanted = Array.isArray(options && options.evidence) ? options.evidence.slice(0, roles.length || 1) : [];

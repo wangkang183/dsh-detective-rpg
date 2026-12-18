@@ -104,9 +104,9 @@ assert.equal(secondCase.id, 's1', 'a new case starts its own numbering');
 assert.equal(state.listSaves('session-a', 'tingyun2').length, 1);
 assert.equal(state.listSaves('session-a', 'tingyun').length, 1);
 assert.equal(state.activeGame('session-a', 'tingyun').id, 's3', 'the first case is untouched');
-state.updateGame('session-a', 'tingyun2', (game) => { game.clues.push('c2_wound'); });
+state.updateGame('session-a', 'tingyun2', (game) => { game.clues.push('c2b_wound'); });
 assert.deepEqual(state.activeGame('session-a', 'tingyun').clues, [], 'clues stay in their own case');
-assert.deepEqual(state.activeGame('session-a', 'tingyun2').clues, ['c2_wound']);
+assert.deepEqual(state.activeGame('session-a', 'tingyun2').clues, ['c2b_wound']);
 
 const onDisk = JSON.parse(readFileSync(FILE, 'utf8'));
 assert.equal(onDisk.version, 2, 'the file is written in the save-slot shape');

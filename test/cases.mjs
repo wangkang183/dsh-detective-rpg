@@ -56,6 +56,9 @@ for (const data of cases) {
     for (const field of ['name', 'role', 'public', 'voice', 'persona', 'fallback']) {
       assert.ok(character[field], `${data.id}/${character.id}: missing ${field}`);
     }
+    if (character.witness !== undefined) {
+      assert.equal(typeof character.witness, 'boolean', `${data.id}/${character.id}: witness must be a boolean`);
+    }
     for (const hint of character.clueHints || []) {
       assert.ok(clueIds.has(hint.id), `${data.id}/${character.id}: unknown hint ${hint.id}`);
       assert.ok(hint.when, `${data.id}/${character.id}: hint for ${hint.id} has no when`);
@@ -115,6 +118,8 @@ for (const data of cases) {
 
   const solution = data.solution || {};
   assert.ok(characterIds.has(solution.culprit), `${data.id}: culprit ${solution.culprit}`);
+  assert.ok(!(data.characters.find((entry) => entry.id === solution.culprit) || {}).witness,
+    `${data.id}: a witness cannot be the culprit`);
   assert.ok(Array.isArray(solution.keyClues) && solution.keyClues.length > 0, `${data.id}: keyClues`);
   assert.ok(Array.isArray(solution.keyRoles) && solution.keyRoles.length === solution.keyClues.length,
     `${data.id}: keyRoles must line up with keyClues`);

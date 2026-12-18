@@ -1973,7 +1973,9 @@ window.__ModuleLoader__.load({
     }
 
     function ConfrontSheet({ state, onClose, onSubmit, busy }) {
-      const open = state.characters || [];
+      // Witnesses (a child, for one) are people you can question, not people
+      // you can accuse.
+      const open = (state.characters || []).filter((entry) => !entry.witness);
       const roles = (state.case && state.case.evidenceRoles) || [];
       const [suspect, setSuspect] = useState('');
       const [slots, setSlots] = useState(() => roles.map(() => ''));

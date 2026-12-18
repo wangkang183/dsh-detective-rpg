@@ -496,6 +496,35 @@ render('SceneSheet', registered.SceneSheet, {
   onClose: () => {},
 });
 render('Confront', registered.ConfrontSheet, { state: S, onClose: () => {}, onSubmit: () => {}, busy: false });
+/* A witness is someone to question, never a suspect to accuse. */
+{
+  const collectAll = (node, out = []) => {
+    if (Array.isArray(node)) {
+      node.forEach((child) => collectAll(child, out));
+    } else if (node && typeof node === 'object' && node[ELEMENT]) {
+      out.push(node);
+      (node.children || []).forEach((child) => collectAll(child, out));
+    }
+    return out;
+  };
+  const witness = {
+    id: 'nian', name: '阿念', role: '藏在阁楼的女孩', age: 9, glyph: '念',
+    portrait: '', scene: '她缩在旧棉被里。', public: '阁楼里的小女孩。', witness: true,
+  };
+  const tree = registered.ConfrontSheet({
+    state: state({ characters: [...CHARACTERS, witness] }),
+    busy: false,
+    onClose: () => {},
+    onSubmit: () => {},
+  });
+  const picks = collectAll(tree).filter((el) => el.type === 'button'
+    && String(el.props.className || '').split(/\s+/).includes('drp-pick'));
+  const names = picks.map((el) => (el.children || [])
+    .filter((child) => child && child[ELEMENT] && child.type === 'span')
+    .map((child) => (child.children || []).join('')).join(''));
+  if (!names.includes('周德海')) throw new Error('ConfrontSheet lost its suspect picks');
+  if (names.includes('阿念')) throw new Error('a witness must not be offered as a suspect');
+}
 render('Timeline', registered.TimelineTab, { state: S });
 render('Timeline(empty)', registered.TimelineTab, { state: state({ timeline: [] }) });
 render('ConfrontResult', registered.ConfrontResultSheet, {
