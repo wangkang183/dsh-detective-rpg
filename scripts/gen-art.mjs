@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 
-import { ASPECT_RATIO, CHARACTERS, CLUES, COVER, CUTOUTS, SCENE, SCENE2, STYLE } from './art-prompts.mjs';
+import { ASPECT_RATIO, CHARACTERS, CLUES, COVER, CUTOUTS, SCENE, SCENE2, SCENE3, STYLE } from './art-prompts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = join(HERE, '..');
@@ -192,6 +192,7 @@ function entriesFor(args) {
   list.push({ key: 'cover', group: 'cover', entry: COVER });
   list.push({ key: 'scene', group: 'scene', entry: SCENE });
   list.push({ key: 'scene2', group: 'scenes', caseId: 'tingyun2', entry: SCENE2 });
+  list.push({ key: 'scene3', group: 'scenes', caseId: 'tingyun3', entry: SCENE3 });
   for (const [id, entry] of Object.entries(CHARACTERS)) list.push({ key: id, group: 'characters', entry });
   for (const [id, entry] of Object.entries(CLUES)) list.push({ key: id, group: 'clues', entry });
   // Cut-outs keep their raw green-screen PNG; scripts/cutout-art.mjs keys it.

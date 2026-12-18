@@ -89,9 +89,10 @@ let reply = await getState(SESSION);
 assert.equal(reply.status, 200);
 assert.equal(reply.json.state.case.id, 'tingyun');
 assert.equal(reply.json.state.started, false);
-assert.deepEqual(reply.json.state.cases.map((entry) => entry.id), ['tingyun', 'tingyun2']);
+assert.deepEqual(reply.json.state.cases.map((entry) => entry.id), ['tingyun', 'tingyun2', 'tingyun3']);
 assert.equal(reply.json.state.cases[0].unlocked, true);
 assert.equal(reply.json.state.cases[1].unlocked, false, 'the second episode starts locked');
+assert.equal(reply.json.state.cases[2].unlocked, false, 'the third episode starts locked');
 
 reply = await post(SESSION, { op: 'start' });
 assert.equal(reply.status, 200);
@@ -147,6 +148,62 @@ assert.equal(reply.json.state.saves.length, 2, 'episode two remembers its saves'
 
 reply = await post(SESSION, { op: 'case.select', caseId: 'no-such-case' });
 assert.equal(reply.status, 400);
+
+/* ------------------------------------------ episode three: hunt + dice games */
+
+reply = await getState(SESSION);
+assert.equal(reply.json.state.cases[2].unlocked, false, 'episode three waits for episode two');
+
+state.updateGame(SESSION, 'tingyun2', (game) => {
+  game.finished = { suspect: 'bo', correct: true, ending: 'perfect', at: new Date().toISOString() };
+});
+reply = await getState(SESSION);
+assert.equal(reply.json.state.cases[2].unlocked, true, 'finishing episode two unlocks episode three');
+
+reply = await post(SESSION, { op: 'case.select', caseId: 'tingyun3' });
+assert.equal(reply.status, 200);
+assert.equal(reply.json.state.case.id, 'tingyun3');
+reply = await post(SESSION, { op: 'start' });
+assert.equal(reply.json.state.case.id, 'tingyun3');
+assert.equal(reply.json.state.hunt.total, 8);
+assert.equal(reply.json.state.hunt.found.length, 0, 'unfound spots are not listed');
+assert.equal(reply.json.state.dice.left, 3);
+assert.equal(reply.json.state.dice.characterName, '沈砚');
+
+// A click in the corner hits nothing.
+reply = await post(SESSION, { op: 'hunt', x: 99.5, y: 0.5 });
+assert.equal(reply.status, 200);
+assert.equal(reply.json.found, null);
+assert.equal(reply.json.state.clues.length, 0);
+
+// The dice cup by the fireplace: a clue, and the found spot is marked from then on.
+reply = await post(SESSION, { op: 'hunt', x: 21, y: 76 });
+assert.equal(reply.json.found, 's_cup');
+assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3_cup'), 'hunting finds the clue');
+assert.equal(reply.json.state.hunt.found.length, 1);
+assert.equal(reply.json.state.hunt.found[0].id, 's_cup');
+
+// Clicking the same place again is harmless and adds nothing twice.
+const cluesAfterCup = reply.json.state.clues.length;
+reply = await post(SESSION, { op: 'hunt', x: 21, y: 76 });
+assert.equal(reply.json.state.clues.length, cluesAfterCup);
+
+// Dice: a 1.0 random makes 6 + 6 = 12, so calling 大 wins the first stake.
+const realRandom = Math.random;
+Math.random = () => 0.99;
+try {
+  reply = await post(SESSION, { op: 'dice', call: 'big' });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.json.dice.dice, [6, 6]);
+  assert.equal(reply.json.dice.total, 12);
+  assert.equal(reply.json.win, true);
+  assert.equal(reply.json.state.dice.left, 2);
+  assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3_score'), 'winning the first stake yields a clue');
+} finally {
+  Math.random = realRandom;
+}
+reply = await post(SESSION, { op: 'dice', call: 'tiny' });
+assert.equal(reply.status, 400, 'only 大 or 小 is a legal call');
 
 rmSync(home, { recursive: true, force: true });
 console.log('host: all assertions passed');

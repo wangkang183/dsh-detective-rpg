@@ -852,3 +852,32 @@ export async function runSearch(options) {
     ms: Date.now() - started,
   };
 }
+
+/**
+ * 三周目：骰子赌局。两颗骰子，玩家先喊「大」（8–12）或「小」（2–7）。
+ * `random` is injectable so tests can pin a roll.
+ */
+export function rollDice(call, random = Math.random) {
+  const die = () => Math.min(6, Math.max(1, 1 + Math.floor(random() * 6)));
+  const dice = [die(), die()];
+  const total = dice[0] + dice[1];
+  const big = total >= 8;
+  const want = call === 'big' ? 'big' : 'small';
+  return { call: want, dice, total, big, win: (want === 'big') === big };
+}
+
+/**
+ * 三周目：现场找物。x / y 是图片上的百分比坐标，每个 spot 是一个矩形
+ * （x、y 为中心，w、h 为宽高，都是百分比）。点中哪个就算哪个。
+ */
+export function findHuntSpot(hunt, x, y) {
+  const px = Number(x);
+  const py = Number(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  const spots = hunt && Array.isArray(hunt.spots) ? hunt.spots : [];
+  return spots.find((spot) => (
+    spot
+    && px >= spot.x - spot.w / 2 && px <= spot.x + spot.w / 2
+    && py >= spot.y - spot.h / 2 && py <= spot.y + spot.h / 2
+  )) || null;
+}

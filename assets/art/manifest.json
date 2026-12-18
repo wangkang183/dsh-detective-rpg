@@ -39,16 +39,32 @@
     "c2_lin_visit": "clue-c2_lin_visit.webp",
     "c2_lin_blackmail": "clue-c2_lin_blackmail.webp",
     "c2_he_1998": "clue-c2_he_1998.webp",
-    "c2_he_confession": "clue-c2_he_confession.webp"
+    "c2_he_confession": "clue-c2_he_confession.webp",
+    "c3_wound": "clue-c3_wound.webp",
+    "c3_cup": "clue-c3_cup.webp",
+    "c3_score": "clue-c3_score.webp",
+    "c3_contract": "clue-c3_contract.webp",
+    "c3_watch": "clue-c3_watch.webp",
+    "c3_prints": "clue-c3_prints.webp",
+    "c3_dice": "clue-c3_dice.webp",
+    "c3_letter": "clue-c3_letter.webp",
+    "c3_ledger": "clue-c3_ledger.webp",
+    "c3_quarrel": "clue-c3_quarrel.webp",
+    "c3_saw": "clue-c3_saw.webp",
+    "c3_scratch": "clue-c3_scratch.webp",
+    "c3_tear": "clue-c3_tear.webp",
+    "c3_slip": "clue-c3_slip.webp",
+    "c3_wash": "clue-c3_wash.webp"
   },
-  "generatedAt": "2026-12-14T13:53:33.859Z",
+  "generatedAt": "2026-12-18T02:27:59.471Z",
   "model": "doubao-seedream-5-5-261028",
-  "compressedAt": "2026-12-14T13:53:39.027Z",
+  "compressedAt": "2026-12-18T02:28:04.178Z",
   "scene": "scene-hall.webp",
   "casefile": "case-file.webp",
   "cutoutsAt": "2026-12-14T10:03:52.564Z",
   "notebook": "book-notes.webp",
   "scenes": {
-    "tingyun2": "scene-kitchen.webp"
+    "tingyun2": "scene-kitchen.webp",
+    "tingyun3": "scene-study.webp"
   }
 }

@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decideConfrontation, runConfrontation, runExchange, runSearch } from './engine.js';
+import { decideConfrontation, findHuntSpot, rollDice, runConfrontation, runExchange, runSearch } from './engine.js';
 import {
   activeGame,
   createSave,
@@ -494,6 +494,40 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
             : null,
         };
       })(),
+      // The hunt only tells the browser which spots are already turned over
+      // (so they can be marked); where the unfound spots are stays here.
+      hunt: (() => {
+        const spec = data.hunt;
+        if (!spec) return null;
+        const spots = Array.isArray(spec.spots) ? spec.spots : [];
+        return {
+          title: spec.title || '现场找物',
+          prompt: spec.prompt || '点画面里你觉得可疑的地方，凑近看。',
+          total: spots.length,
+          found: spots
+            .filter((spot) => game.hunt.found[spot.id])
+            .map((spot) => ({ id: spot.id, x: spot.x, y: spot.y, w: spot.w, h: spot.h })),
+        };
+      })(),
+      dice: (() => {
+        const spec = data.dice;
+        if (!spec) return null;
+        const character = (data.characters || []).find((entry) => entry.id === spec.character);
+        const rounds = Math.max(1, Number(spec.rounds) || 3);
+        const played = game.dice.rolls.map((row) => ({
+          at: row.at, call: row.call, dice: row.dice, win: row.win, line: row.line,
+        }));
+        return {
+          title: spec.title || '骰局',
+          intro: spec.intro || '',
+          characterId: spec.character || '',
+          characterName: character ? character.name : '',
+          rounds,
+          left: Math.max(0, rounds - played.length),
+          exhausted: spec.exhausted || '骰局已经散了。',
+          played,
+        };
+      })(),
       finished: game.finished
         ? {
             ...game.finished,
@@ -539,6 +573,8 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
       '',
       `在场的人：${view.characters.map((entry) => `${entry.name}（${entry.role}）`).join('、')}`,
       `可以勘察：${view.places.map((entry) => entry.name).join('、')}`,
+      ...(view.hunt ? ['这一夜的现场可以亲自找：在左侧「探案」页面点「现场找物」，点画面里可疑的地方。'] : []),
+      ...(view.dice ? [`这一夜还有「骰局」：猜大或猜小赢下${view.dice.characterName}，就能换到一个说法。`] : []),
       '',
       view.case.evidenceRoles && view.case.evidenceRoles.length
         ? `用 detective_talk 向某人问话，用 detective_inspect 勘察地点，用 detective_search 凭分析搜证，用 detective_accuse 当面对质——按「${view.case.evidenceRoles.join(' / ')}」每个槽位各摆一件证据。左侧栏「探案」打开的那一整页是同一局游戏。`
@@ -604,6 +640,89 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
     }
     if (called) lines.push('', `（${called.hint}）`);
     return { text: lines.join('\n'), view };
+  }
+
+  /**
+   * 三周目的现场找物：玩家点的是场景图上的百分比坐标，命中了哪个 spot
+   * 由 Host 判断；没找到的地方永远不下发坐标。同一个 spot 可以反复点，
+   * 线索只会入账一次。
+   */
+  function hunt(sessionId, payload) {
+    const key = serviceKey(sessionId);
+    if (runs.has(key)) throw coded('busy', '角色还在说话，稍等一下。');
+    const game = currentGame(sessionId);
+    if (!game) throw coded('not-started', '还没有开局，先调用 detective_start。');
+    if (game.finished) throw coded('finished', '这一局已经结案了。');
+    if (!data.hunt || !Array.isArray(data.hunt.spots)) throw coded('bad-request', '这一案没有现场找物。');
+    const spot = findHuntSpot(data.hunt, payload && payload.x, payload && payload.y);
+    if (!spot) {
+      return {
+        text: '你凑近看了半天，这里没什么特别的。',
+        found: null,
+        added: [],
+        view: stateView(sessionId),
+      };
+    }
+    const already = Boolean(game.hunt.found[spot.id]);
+    let added = [];
+    updateGame(sessionId, data.id, (draft) => {
+      if (!draft.hunt.found[spot.id]) draft.hunt.found[spot.id] = new Date().toISOString();
+      if (spot.clue) added = mergeClues(draft, [spot.clue], data.hunt.title || '现场找物');
+    });
+    const clueIndex = new Map((data.clues || []).map((clue) => [clue.id, clue]));
+    const lines = [spot.text];
+    if (added.length) {
+      lines.push('', '新线索：');
+      for (const id of added) {
+        const clue = clueIndex.get(id);
+        if (clue) lines.push(`- ${clue.title}：${clue.text}`);
+      }
+    } else if (already) {
+      lines.push('', '（这里你已经看过了。）');
+    }
+    return { text: lines.join('\n'), found: spot.id, added, view: stateView(sessionId) };
+  }
+
+  /**
+   * 三周目的骰局：三局，猜大小。赢第 n 局换到 wins[n] 的说法；骰局里
+   * 能拿到的线索在别处也拿得到，所以手气差不挡路。
+   */
+  function dice(sessionId, payload) {
+    const key = serviceKey(sessionId);
+    if (runs.has(key)) throw coded('busy', '角色还在说话，稍等一下。');
+    const game = currentGame(sessionId);
+    if (!game) throw coded('not-started', '还没有开局，先调用 detective_start。');
+    if (game.finished) throw coded('finished', '这一局已经结案了。');
+    const spec = data.dice;
+    if (!spec) throw coded('bad-request', '这一案没有骰局。');
+    const call = payload && payload.call;
+    if (call !== 'big' && call !== 'small') throw coded('bad-request', '请先猜大（8–12）或猜小（2–7）。');
+    const rounds = Math.max(1, Number(spec.rounds) || 3);
+    if (game.dice.rolls.length >= rounds) throw coded('bad-request', spec.exhausted || '骰局已经散了。');
+    const result = rollDice(call);
+    const wonBefore = game.dice.rolls.filter((row) => row.win).length;
+    const winner = result.win && Array.isArray(spec.wins) ? spec.wins[wonBefore] : null;
+    const character = (data.characters || []).find((entry) => entry.id === spec.character);
+    const name = character ? character.name : '';
+    const line = result.win
+      ? (winner && winner.line ? winner.line : (spec.winLine || '你赢了这一局。'))
+      : ((Array.isArray(spec.loseLines) && spec.loseLines[game.dice.rolls.length]) || '你输了这一局。');
+    let added = [];
+    updateGame(sessionId, data.id, (draft) => {
+      draft.dice.rolls.push({ at: new Date().toISOString(), call: result.call, dice: result.dice, win: result.win, line });
+      if (draft.dice.rolls.length > 30) draft.dice.rolls = draft.dice.rolls.slice(-30);
+      if (winner && winner.clue) added = mergeClues(draft, [winner.clue], name || '骰局');
+    });
+    const clueIndex = new Map((data.clues || []).map((clue) => [clue.id, clue]));
+    const lines = [`（骰子落定：${result.dice[0]} + ${result.dice[1]} = ${result.total}）`, line];
+    if (added.length) {
+      lines.push('', '新线索：');
+      for (const id of added) {
+        const clue = clueIndex.get(id);
+        if (clue) lines.push(`- ${clue.title}：${clue.text}`);
+      }
+    }
+    return { text: lines.join('\n'), dice: result, win: result.win, added, view: stateView(sessionId) };
   }
 
   /**
@@ -1008,6 +1127,8 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
     addNote,
     removeNote,
     search,
+    hunt,
+    dice,
     markSeen,
     requireCharacter,
   };
@@ -1301,6 +1422,29 @@ export function apply(ctx, rowConfig) {
       if (op === 'inspect') {
         const result = service.inspect(sessionId, payload.place);
         send(res, 200, { ok: true, state: result.view, text: result.text });
+        return;
+      }
+      if (op === 'hunt') {
+        const result = service.hunt(sessionId, { x: payload.x, y: payload.y });
+        send(res, 200, {
+          ok: true,
+          state: result.view,
+          text: result.text,
+          found: result.found,
+          added: result.added,
+        });
+        return;
+      }
+      if (op === 'dice') {
+        const result = service.dice(sessionId, { call: payload.call });
+        send(res, 200, {
+          ok: true,
+          state: result.view,
+          text: result.text,
+          dice: result.dice,
+          win: result.win,
+          added: result.added,
+        });
         return;
       }
       if (op === 'seen') {

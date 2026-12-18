@@ -70,7 +70,47 @@ for (const data of cases) {
     }
   }
 
-  const unreachable = [...clueIds].filter((clueId) => !fromPlaces.has(clueId) && !fromTalk.has(clueId));
+  /* ---- optional mini-games: hunt spots (click the scene) and the dice table ---- */
+  const fromHunt = new Set();
+  if (data.hunt !== undefined) {
+    const hunt = data.hunt || {};
+    assert.ok(hunt.title && hunt.prompt, `${data.id}: hunt title/prompt`);
+    assert.ok(Array.isArray(hunt.spots) && hunt.spots.length >= 3, `${data.id}: hunt spots`);
+    const spotIds = new Set();
+    for (const spot of hunt.spots) {
+      assert.ok(spot.id && !spotIds.has(spot.id), `${data.id}: hunt spot id ${spot.id}`);
+      spotIds.add(spot.id);
+      for (const field of ['x', 'y', 'w', 'h']) {
+        assert.ok(Number.isFinite(spot[field]), `${data.id}/${spot.id}: hunt ${field}`);
+      }
+      assert.ok(spot.w > 0 && spot.h > 0, `${data.id}/${spot.id}: hunt size`);
+      assert.ok(spot.x - spot.w / 2 >= 0 && spot.x + spot.w / 2 <= 100
+        && spot.y - spot.h / 2 >= 0 && spot.y + spot.h / 2 <= 100, `${data.id}/${spot.id}: hunt out of frame`);
+      assert.ok(spot.text, `${data.id}/${spot.id}: hunt text`);
+      if (spot.clue) {
+        assert.ok(clueIds.has(spot.clue), `${data.id}/${spot.id}: unknown hunt clue ${spot.clue}`);
+        fromHunt.add(spot.clue);
+      }
+    }
+  }
+  const fromDice = new Set();
+  if (data.dice !== undefined) {
+    const dice = data.dice || {};
+    assert.ok(characterIds.has(dice.character), `${data.id}: dice character ${dice.character}`);
+    assert.ok(Number.isInteger(dice.rounds) && dice.rounds > 0, `${data.id}: dice rounds`);
+    assert.ok(dice.intro && dice.exhausted, `${data.id}: dice intro/exhausted`);
+    assert.ok(Array.isArray(dice.wins) && dice.wins.length > 0, `${data.id}: dice wins`);
+    for (const win of dice.wins) {
+      assert.ok(clueIds.has(win.clue), `${data.id}: unknown dice clue ${win.clue}`);
+      assert.ok(win.line, `${data.id}: dice win line for ${win.clue}`);
+      fromDice.add(win.clue);
+    }
+    assert.ok(Array.isArray(dice.loseLines) && dice.loseLines.length > 0, `${data.id}: dice loseLines`);
+  }
+
+  const unreachable = [...clueIds].filter((clueId) => (
+    !fromPlaces.has(clueId) && !fromTalk.has(clueId) && !fromHunt.has(clueId) && !fromDice.has(clueId)
+  ));
   assert.deepEqual(unreachable, [], `${data.id}: clues nobody can give: ${unreachable.join(', ')}`);
 
   const solution = data.solution || {};

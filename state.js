@@ -137,6 +137,40 @@ function normalizeTalk(turn) {
   };
 }
 
+/** 三周目·现场找物：只记 "哪个 spot 已被翻过"。 */
+function normalizeHunt(raw) {
+  const found = {};
+  if (raw && raw.found && typeof raw.found === 'object') {
+    for (const [id, at] of Object.entries(raw.found)) {
+      const key = text(id, 40);
+      if (!key) continue;
+      found[key] = typeof at === 'string' ? at : new Date().toISOString();
+    }
+  }
+  return { found };
+}
+
+/** 三周目·骰局：每局的喊法、点数与结果。 */
+function normalizeDice(raw) {
+  const rolls = (Array.isArray(raw && raw.rolls) ? raw.rolls : [])
+    .filter((row) => row && typeof row === 'object')
+    .map((row) => {
+      const face = (value, fallback) => (
+        Number.isFinite(value) ? Math.max(1, Math.min(6, Math.trunc(value))) : fallback
+      );
+      return {
+        at: typeof row.at === 'string' ? row.at : new Date().toISOString(),
+        call: row.call === 'big' ? 'big' : 'small',
+        dice: [face(row.dice && row.dice[0], 1), face(row.dice && row.dice[1], 1)],
+        win: row.win === true,
+        line: text(row.line, 500),
+      };
+    })
+    .filter((row) => row.line)
+    .slice(-30);
+  return { rolls };
+}
+
 function normalizeGame(raw, caseId) {
   const game = raw && typeof raw === 'object' ? raw : {};
   const talks = {};
@@ -159,6 +193,8 @@ function normalizeGame(raw, caseId) {
     searches: (Array.isArray(game.searches) ? game.searches : [])
       .filter((row) => row && typeof row === 'object')
       .slice(-30),
+    hunt: normalizeHunt(game.hunt),
+    dice: normalizeDice(game.dice),
     notes: (Array.isArray(game.notes) ? game.notes : [])
       .filter((row) => row && typeof row === 'object' && typeof row.text === 'string')
       .map((row, index) => ({

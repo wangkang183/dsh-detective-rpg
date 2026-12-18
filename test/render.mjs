@@ -223,6 +223,25 @@ function state(patch) {
     dawn: 420,
     clockLabel: '00:00',
     lastConfrontation: null,
+    hunt: {
+      title: '书房现场',
+      prompt: '点画面里你觉得可疑的地方，凑近看。',
+      total: 8,
+      found: [{ id: 's_fireplace', x: 26, y: 62, w: 18, h: 22 }],
+    },
+    dice: {
+      title: '骰局',
+      intro: '沈砚把两颗骰子推到灯下。',
+      characterId: 'shen',
+      characterName: '沈砚',
+      rounds: 3,
+      left: 2,
+      exhausted: '骰局已经散了。',
+      played: [
+        { at: '2026-12-15T03:00:00.000Z', call: 'big', dice: [5, 4], win: true, line: '你赢了。' },
+        { at: '2026-12-15T03:01:00.000Z', call: 'small', dice: [2, 3], win: true, line: '你赢了。' },
+      ],
+    },
     timeline: [
       { id: 't_debt', at: '20:00', sort: 1200, kind: 'claim', who: 'shen', name: '沈砚', text: '因为钱和养父吵了一架。他承认缺钱，但说「缺钱不等于杀人」。' },
       { id: 't_quarrel', at: '21:30', sort: 1290, kind: 'fact', who: 'lin', name: '林素秋', text: '在书房与沈柏舟争执，声音大到走廊都听得见。' },
@@ -310,6 +329,8 @@ const sceneProps = {
   onAccuse: () => {},
   onOpenNotebook: () => {},
   onCasePick: () => {},
+  onHunt: () => {},
+  onDice: () => {},
 };
 
 render('Scene(intro)', registered.Scene, { ...sceneProps, state: state({ started: false }) });
@@ -395,6 +416,31 @@ render('SearchMiss', registered.SearchResultSheet, {
   result: { at: '2026-12-14T03:00:00.000Z', line: '你按自己的思路翻了一遍，没有找到什么有用的东西。', found: null },
   onClose: () => {},
 });
+render('Hunt', registered.HuntSheet, {
+  state: S,
+  busy: false,
+  onClose: () => {},
+  onProbe: async () => ({ text: '壁炉边地毯上滚着一只黄铜骰盅。', found: 's_fireplace' }),
+});
+render('Hunt(nopic)', registered.HuntSheet, {
+  state: state({ case: { ...CASE, sceneImage: null } }),
+  busy: false,
+  onClose: () => {},
+  onProbe: async () => ({ text: '', found: null }),
+});
+render('Dice', registered.DiceSheet, {
+  state: S,
+  busy: false,
+  onClose: () => {},
+  onRoll: async () => ({ dice: { call: 'big', dice: [5, 4], total: 9, big: true, win: true }, win: true, text: '你赢了。' }),
+});
+render('Dice(over)', registered.DiceSheet, {
+  state: state({ dice: { ...S.dice, left: 0 } }),
+  busy: false,
+  onClose: () => {},
+  onRoll: async () => null,
+});
+render('Die', registered.Die, { value: 6 });
 render('Saves', registered.SaveSheet, {
   state: S,
   busy: false,

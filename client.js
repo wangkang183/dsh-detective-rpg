@@ -158,6 +158,18 @@ window.__ModuleLoader__.load({
       search_found: '找到一样东西',
       search_stuck: '换个角度再想：谁做了什么，留下了什么。',
       search_running: ['你正在翻找', '你掀开了一块布', '你把手伸进灰里', '你蹲下来看地板缝'],
+      hunt: '现场找物',
+      hunt_prompt: '点画面里你觉得可疑的地方，凑近看。',
+      hunt_nopic: '（现场图还没生成）',
+      hunt_none: '你凑近看了半天，这里没什么特别的。',
+      hunt_count: (found, total) => `${found} / ${total}`,
+      dice: '骰局',
+      dice_call_hint: '猜大（8–12）还是猜小（2–7）？',
+      dice_big: '猜大 · 8–12',
+      dice_small: '猜小 · 2–7',
+      dice_left: (n) => `还剩 ${n} 局`,
+      dice_win: '你赢了',
+      dice_lose: '你输了',
       accuse_hint: '从已掌握的线索里挑出三样，分别摆进三个槽位。摆错了他不会告诉你——一次指认耗掉大半晚，整晚只够试三次。',
       suspect: '凶手是',
       reasoning: '你的推理（可留空）',
@@ -368,7 +380,7 @@ window.__ModuleLoader__.load({
       .drp-status{position:absolute;left:13px;bottom:20px;z-index:2;font-size:11px;letter-spacing:.1em;
         color:rgba(243,238,229,.74);text-shadow:0 1px 6px rgba(0,0,0,.85);}
       /* The two actions sit on the scene like brass and wax tags, not app buttons. */
-      .drp-actions2{position:absolute;left:12px;bottom:46px;z-index:3;display:flex;gap:7px;}
+      .drp-actions2{position:absolute;left:12px;right:12px;bottom:46px;z-index:3;display:flex;gap:7px;flex-wrap:wrap;}
       .drp-clock{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 9px;border-radius:3px;
         background:rgba(10,12,15,.52);border:1px solid rgba(243,238,229,.22);color:rgba(243,238,229,.84);
         font-size:11px;letter-spacing:.12em;font-variant-numeric:tabular-nums;
@@ -402,6 +414,56 @@ window.__ModuleLoader__.load({
       .drp-act.search:hover{background:rgba(200,134,47,.17);}
       .drp-act.accuse{border-color:color-mix(in srgb,#e0766a 60%,transparent);color:#efa79d;}
       .drp-act.accuse:hover{background:rgba(224,118,106,.16);}
+      .drp-act.hunt{border-color:rgba(126,172,160,.62);color:#b8dfd4;}
+      .drp-act.hunt:hover{background:rgba(126,172,160,.16);}
+      .drp-act.dice{border-color:rgba(206,178,120,.6);color:#ead6a4;}
+      .drp-act.dice:hover{background:rgba(206,178,120,.16);}
+
+      /* ---- hunt: click the scene image ------------------------------------- */
+      .drp-huntbody{padding:12px 14px 18px;}
+      .drp-hunthint{margin:0 0 8px;text-align:center;font-size:11px;letter-spacing:.04em;
+        color:var(--dsw-alias-label-secondary);}
+      .drp-huntbox{position:relative;width:min(100%,380px);aspect-ratio:3/4;margin:0 auto;border-radius:2px;
+        overflow:hidden;cursor:crosshair;background:#0c0e11;user-select:none;
+        box-shadow:0 0 0 1px var(--drp-hair),0 12px 34px rgba(0,0,0,.38);}
+      .drp-huntbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;
+        -webkit-user-drag:none;pointer-events:none;}
+      .drp-huntnopic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+        font-size:12px;color:var(--dsw-alias-label-secondary);}
+      .drp-huntmark{position:absolute;border:1px dashed rgba(240,192,122,.85);border-radius:3px;
+        background:rgba(240,192,122,.06);pointer-events:none;}
+      .drp-huntmark[data-fresh="1"]{animation:drp-huntpulse 1.1s ease both;}
+      @keyframes drp-huntpulse{0%{box-shadow:0 0 0 0 rgba(240,192,122,.55)}100%{box-shadow:0 0 0 12px rgba(240,192,122,0)}}
+      .drp-hunttext{margin:12px auto 0;max-width:460px;min-height:3.4em;font-size:12.5px;line-height:1.85;
+        white-space:pre-wrap;color:var(--dsw-alias-label-primary);}
+      .drp-huntcount{margin-left:auto;font-size:10.5px;letter-spacing:.1em;color:var(--dsw-alias-label-secondary);}
+
+      /* ---- dice ------------------------------------------------------------ */
+      .drp-dicebody{padding:14px 16px 20px;display:flex;flex-direction:column;gap:12px;}
+      .drp-diceintro{margin:0;font-size:12.5px;line-height:1.85;color:var(--dsw-alias-label-primary);}
+      .drp-dicepick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+      .drp-dicepick>span{font-size:11px;letter-spacing:.05em;color:var(--dsw-alias-label-secondary);}
+      .drp-dicebtn{appearance:none;border:1px solid var(--drp-hair);border-radius:3px;background:transparent;
+        color:inherit;font:inherit;font-size:12px;letter-spacing:.05em;padding:7px 13px;cursor:pointer;}
+      .drp-dicebtn:hover{border-color:var(--drp-seal);color:var(--drp-seal);}
+      .drp-dicebtn:disabled{opacity:.4;cursor:default;}
+      .drp-diceover{font-size:12px;line-height:1.8;color:var(--dsw-alias-label-secondary);}
+      .drp-dicelast{display:flex;align-items:center;gap:8px;min-height:42px;}
+      .drp-dicelast b{font-size:12px;letter-spacing:.08em;font-weight:600;}
+      .drp-dicelast[data-win="1"] b{color:#c8862f;}
+      .drp-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;
+        width:42px;height:42px;padding:5px;box-sizing:border-box;border-radius:7px;background:#f4eee0;
+        box-shadow:inset 0 -2px 3px rgba(74,58,36,.24),0 2px 5px rgba(0,0,0,.32);}
+      .drp-die.sm{width:22px;height:22px;padding:3px;gap:1px;border-radius:4px;box-shadow:inset 0 -1px 1px rgba(74,58,36,.24),0 1px 3px rgba(0,0,0,.32);}
+      .drp-die i{border-radius:50%;}
+      .drp-die i[data-pip="1"]{background:#241f19;box-shadow:inset 0 1px 1px rgba(0,0,0,.4);}
+      .drp-dicetext{font-size:12.5px;line-height:1.85;white-space:pre-wrap;min-height:2em;}
+      .drp-dicelog{margin-top:2px;border-top:1px solid var(--drp-hair);padding-top:9px;display:flex;
+        flex-direction:column;gap:6px;}
+      .drp-dicehist{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);}
+      .drp-dicehist>span{display:inline-flex;align-items:center;gap:5px;}
+      .drp-dicehist b{margin-left:auto;font-weight:600;}
+      .drp-dicehist[data-win="1"] b{color:var(--drp-seal);}
       .drp-running{position:absolute;left:0;right:0;bottom:104px;z-index:2;display:flex;justify-content:center;}
       .drp-running span{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;
         background:rgba(10,12,15,.66);border:1px solid rgba(243,238,229,.2);color:var(--drp-ink);
@@ -876,6 +938,15 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M5.2 8.3l2 2 3.6-4.1', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
     }
 
+    function DiceIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, fill: 'none', 'aria-hidden': true },
+        h('rect', { x: 1.6, y: 1.6, width: 6.8, height: 6.8, rx: 1.4, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('rect', { x: 7.6, y: 7.6, width: 6.8, height: 6.8, rx: 1.4, stroke: 'currentColor', strokeWidth: 1.3 }),
+        h('circle', { cx: 5, cy: 5, r: 0.9, fill: 'currentColor' }),
+        h('circle', { cx: 11, cy: 9.6, r: 0.9, fill: 'currentColor' }),
+        h('circle', { cx: 9.6, cy: 12.4, r: 0.9, fill: 'currentColor' }));
+    }
+
     function MeGlyph() {
       return h(
         'svg',
@@ -961,7 +1032,7 @@ window.__ModuleLoader__.load({
       return `${name}${COPY.phase.gate}`;
     }
 
-    function Scene({ state, onStart, onOpenCasebook, onOpenNotebook, onOpenMenu, onOpenCharacter, onOpenMe, onSearch, onAccuse, onCasePick, busy, menuOpen, waiting, recent, pending, onGoTo }) {
+    function Scene({ state, onStart, onOpenCasebook, onOpenNotebook, onOpenMenu, onOpenCharacter, onOpenMe, onSearch, onAccuse, onHunt, onDice, onCasePick, busy, menuOpen, waiting, recent, pending, onGoTo }) {
       const data = state.case;
       // The panel passes the callout explicitly; falling back to the state keeps
       // the component usable on its own (and in the render harness).
@@ -1089,6 +1160,24 @@ window.__ModuleLoader__.load({
 
         state.started && !state.finished
           ? h('div', { className: 'drp-actions2' },
+              state.hunt
+                ? h('button', {
+                    type: 'button',
+                    className: 'drp-act hunt',
+                    onClick: onHunt,
+                    disabled: Boolean(run) || busy,
+                    title: COPY.hunt,
+                  }, h(MagIcon), COPY.hunt)
+                : null,
+              state.dice
+                ? h('button', {
+                    type: 'button',
+                    className: 'drp-act dice',
+                    onClick: onDice,
+                    disabled: Boolean(run) || busy,
+                    title: COPY.dice,
+                  }, h(DiceIcon), COPY.dice)
+                : null,
               h('button', {
                 type: 'button',
                 className: 'drp-act search',
@@ -1696,6 +1785,163 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /* --------------------------------------------------- 三周目: hunt & dice */
+
+    /** Turn a click on the scene image into percentages, or null outside it. */
+    function huntPoint(event) {
+      const box = event.currentTarget;
+      const rect = box.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return null;
+      const x = ((event.clientX - rect.left) / rect.width) * 100;
+      const y = ((event.clientY - rect.top) / rect.height) * 100;
+      if (!(x >= 0 && x <= 100 && y >= 0 && y <= 100)) return null;
+      return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    }
+
+    /**
+     * 现场找物: the scene image is the board. Unfound spots are not marked —
+     * the Host decides whether a click lands on one; found ones are outlined.
+     */
+    function HuntSheet({ state, busy, onClose, onProbe }) {
+      const hunt = state.hunt || { title: COPY.hunt, prompt: COPY.hunt_prompt, total: 0, found: [] };
+      const prompt = hunt.prompt || COPY.hunt_prompt;
+      const [text, setText] = useState(prompt);
+      const [probing, setProbing] = useState(false);
+      const [fresh, setFresh] = useState(null);
+      if (!state.hunt) return null;
+      const sceneImage = state.case && state.case.sceneImage;
+      const click = (event) => {
+        if (probing || busy) return;
+        const point = huntPoint(event);
+        if (!point) return;
+        setProbing(true);
+        Promise.resolve(onProbe(point.x, point.y)).then((result) => {
+          if (result && result.text) setText(result.text);
+          if (result && result.found) setFresh(result.found);
+        }).catch(() => {}).finally(() => setProbing(false));
+      };
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, hunt.title || COPY.hunt),
+          h('span', { className: 'drp-huntcount' }, COPY.hunt_count((hunt.found || []).length, hunt.total || 0)),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody drp-huntbody' },
+          h('div', { className: 'drp-hunthint' }, prompt),
+          h('div', { className: 'drp-huntbox', onClick: click, role: 'img', 'aria-label': hunt.title || COPY.hunt },
+            sceneImage
+              ? h('img', { src: sceneImage, alt: '', draggable: false, loading: 'eager' })
+              : h('div', { className: 'drp-huntnopic' }, COPY.hunt_nopic),
+            (hunt.found || []).map((spot) => h('span', {
+              key: spot.id,
+              className: 'drp-huntmark',
+              'data-fresh': fresh === spot.id ? '1' : '0',
+              style: {
+                left: `${spot.x - spot.w / 2}%`,
+                top: `${spot.y - spot.h / 2}%`,
+                width: `${spot.w}%`,
+                height: `${spot.h}%`,
+              },
+            })),
+          ),
+          h('div', { className: 'drp-hunttext', 'aria-live': 'polite' }, text),
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn', onClick: onClose }, COPY.collapse),
+        ),
+      );
+    }
+
+    const DICE_PIPS = {
+      1: [4],
+      2: [0, 8],
+      3: [0, 4, 8],
+      4: [0, 2, 6, 8],
+      5: [0, 2, 4, 6, 8],
+      6: [0, 2, 3, 5, 6, 8],
+    };
+
+    function Die({ value, small }) {
+      const face = Math.max(1, Math.min(6, Number(value) || 1));
+      const pips = DICE_PIPS[face] || [];
+      return h('span', {
+        className: small ? 'drp-die sm' : 'drp-die',
+        'data-value': face,
+        role: 'img',
+        'aria-label': `${face} 点`,
+      },
+        Array.from({ length: 9 }, (_, index) =>
+          h('i', { key: index, 'data-pip': pips.includes(index) ? '1' : '0' }),
+        ),
+      );
+    }
+
+    /** 骰局: call 大 or 小, roll 2d6, the Host decides whether the stake pays. */
+    function DiceSheet({ state, busy, onClose, onRoll }) {
+      const dice = state.dice || {};
+      const [last, setLast] = useState(null);
+      const [text, setText] = useState('');
+      const [rolling, setRolling] = useState(false);
+      if (!state.dice) return null;
+      const left = Number(dice.left) || 0;
+      const call = (which) => {
+        if (rolling || busy || left <= 0) return;
+        setRolling(true);
+        Promise.resolve(onRoll(which)).then((result) => {
+          if (!result) return;
+          setLast({ roll: result.dice, win: Boolean(result.win) });
+          setText(result.text || '');
+        }).catch(() => {}).finally(() => setRolling(false));
+      };
+      const played = (dice.played || []).slice().reverse();
+      return h('div', { className: 'drp-sheet' },
+        h('div', { className: 'drp-sheethead' },
+          h('span', { className: 'drp-sheetname drp-serif' }, dice.title || COPY.dice),
+          h('span', { className: 'drp-huntcount' }, COPY.dice_left(left)),
+          h('button', { type: 'button', className: 'drp-iconbtn', onClick: onClose, title: COPY.collapse }, '×'),
+        ),
+        h('div', { className: 'drp-sheetbody drp-dicebody' },
+          h('p', { className: 'drp-diceintro' }, dice.intro || ''),
+          left > 0
+            ? h('div', { className: 'drp-dicepick' },
+                h('span', null, COPY.dice_call_hint),
+                h('button', { type: 'button', className: 'drp-dicebtn', disabled: rolling || busy, onClick: () => call('big') }, COPY.dice_big),
+                h('button', { type: 'button', className: 'drp-dicebtn', disabled: rolling || busy, onClick: () => call('small') }, COPY.dice_small),
+              )
+            : h('div', { className: 'drp-diceover' }, dice.exhausted || ''),
+          last && last.roll
+            ? h('div', { className: 'drp-dicelast', 'data-win': last.win ? '1' : '0' },
+                h(Die, { value: last.roll.dice[0] }),
+                h(Die, { value: last.roll.dice[1] }),
+                h('span', { style: { fontSize: 12 } },
+                  `${last.roll.dice[0]} + ${last.roll.dice[1]} = ${last.roll.total}`),
+                h('b', null, last.win ? COPY.dice_win : COPY.dice_lose),
+              )
+            : null,
+          text ? h('div', { className: 'drp-dicetext', 'aria-live': 'polite' }, text) : null,
+          played.length
+            ? h('div', { className: 'drp-dicelog' },
+                played.map((row, index) => h('div', {
+                  key: `${row.at}-${index}`,
+                  className: 'drp-dicehist',
+                  'data-win': row.win ? '1' : '0',
+                },
+                  h('span', null,
+                    h(Die, { value: row.dice[0], small: true }),
+                    h(Die, { value: row.dice[1], small: true }),
+                    h('span', null, `${row.call === 'big' ? '猜大' : '猜小'} · ${row.dice[0] + row.dice[1]} 点`),
+                  ),
+                  h('b', null, row.win ? COPY.dice_win : COPY.dice_lose),
+                )),
+              )
+            : null,
+        ),
+        h('div', { className: 'drp-foot' },
+          h('button', { type: 'button', className: 'drp-btn', onClick: onClose }, COPY.collapse),
+        ),
+      );
+    }
+
     function SceneSheet({ scene, onClose }) {
       return h('div', { className: 'drp-sheet drp-dossier' },
         h('div', { className: 'drp-folder' },
@@ -2109,9 +2355,10 @@ window.__ModuleLoader__.load({
       const run = useCallback(async (fn) => {
         setBusy(true);
         try {
-          await fn();
+          return await fn();
         } catch (err) {
           setError((err && err.message) || String(err));
+          return undefined;
         } finally {
           setBusy(false);
         }
@@ -2172,6 +2419,18 @@ window.__ModuleLoader__.load({
         await post('case.select', { caseId });
         clearLayers();
         await refresh();
+      });
+
+      const probeHunt = (x, y) => run(async () => {
+        const result = await post('hunt', { x, y });
+        await refresh();
+        return result;
+      });
+
+      const rollDiceAt = (call) => run(async () => {
+        const result = await post('dice', { call });
+        await refresh();
+        return result;
       });
 
       const newSave = () => run(async () => {
@@ -2316,6 +2575,8 @@ window.__ModuleLoader__.load({
           onOpenMe: () => setSheet('brief'),
           onSearch: () => setSheet('search'),
           onAccuse: () => setSheet('accuse'),
+          onHunt: () => setSheet('hunt'),
+          onDice: () => setSheet('dice'),
           onCasePick: pickCase,
           recent,
           pending: state.pending || null,
@@ -2381,6 +2642,14 @@ window.__ModuleLoader__.load({
 
         sheet === 'search'
           ? h(SearchSheet, { state, busy, onClose: () => setSheet(null), onSubmit: submitSearch })
+          : null,
+
+        sheet === 'hunt'
+          ? h(HuntSheet, { state, busy, onClose: () => setSheet(null), onProbe: probeHunt })
+          : null,
+
+        sheet === 'dice'
+          ? h(DiceSheet, { state, busy, onClose: () => setSheet(null), onRoll: rollDiceAt })
           : null,
 
         searchResult
@@ -2501,7 +2770,7 @@ window.__ModuleLoader__.load({
         window.__DETECTIVE_RPG_HOOK__({
           Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
-          NotebookSheet, CaseSheet, DetectivePage, PanelIcon,
+          NotebookSheet, CaseSheet, DetectivePage, PanelIcon, HuntSheet, DiceSheet, Die,
         });
       } catch (error) {
         /* the seam must never break the plugin */
