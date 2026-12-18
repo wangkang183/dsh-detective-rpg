@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0d10">
 <title>停云山庄 · 小说</title>
+<script>document.documentElement.classList.add('js');</script>
 <style>
 :root{
   --bg:#f4efe3; --ink:#29251e; --dim:#7d7462; --line:rgba(41,37,30,.15); --soft:rgba(41,37,30,.05);
@@ -106,6 +107,11 @@ h2.ch-title{font-size:32px;padding-top:34px;}
   .wrap{padding:0 18px;}
   .chapter p{text-align:left;}
 }
+/* DSH 侧栏的静态 HTML 预览会去掉脚本：隐藏依赖 JS 的按钮，正文照常从头读到尾 */
+html:not(.js) .bar button,
+html:not(.js) .dbtn,
+html:not(.js) .drawer{display:none!important;}
+html:not(.js) .cover{min-height:auto;padding-top:min(40vh,380px);}
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto;}
   *{transition:none!important;}

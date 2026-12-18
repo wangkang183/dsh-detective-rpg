@@ -187,6 +187,21 @@ footer a{color:var(--gold);text-decoration:none;border-bottom:1px solid rgba(228
   .page{box-shadow:0 0 0 1px rgba(255,255,255,.055),0 0 160px rgba(0,0,0,.7);}
   .hero{min-height:min(100svh,900px);}
 }
+
+/* ---------- static (script-less) preview fallback ----------
+   DSH's sidebar HTML preview strips scripts (and href) unless
+   "显示代码工作视图" is on. Hide controls that need JS, let the page
+   be read top-to-bottom, and show all cast cards in a grid. */
+html:not(.js) .toc-btn,
+html:not(.js) .cbtns,
+html:not(.js) .swipehint,
+html:not(.js) .hero-down{display:none;}
+html:not(.js) .hero{min-height:80svh;}
+.nojs-hint{display:none;margin-top:20px;font-size:11px;letter-spacing:.24em;color:rgba(236,229,215,.75);
+  border:1px solid rgba(236,229,215,.24);padding:7px 13px;border-radius:999px;width:fit-content;}
+html:not(.js) .nojs-hint{display:inline-block;}
+html:not(.js) .chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));overflow:visible;padding:4px 24px 22px;}
+html:not(.js) .char{max-width:none;}
 </style>
 </head>
 <body>
@@ -202,7 +217,8 @@ footer a{color:var(--gold);text-decoration:none;border-bottom:1px solid rgba(228
       <h1><small>三 夜</small>停云山庄</h1>
       <p class="hero-lead">一场二十八年前的火，<br>烧到了三个人的头上。</p>
       <div class="hero-meta">2026.11.14 — 11.15 &nbsp;·&nbsp; 浙西 · 停云山庄</div>
-      <a class="hero-down" href="#prologue">往下读 <i></i></a>
+      <a class="hero-down" href="#prologue" id="heroDown">往下读 <i></i></a>
+      <div class="nojs-hint">往下滑 ↓</div>
     </div>
   </header>
 
@@ -512,6 +528,15 @@ footer a{color:var(--gold);text-decoration:none;border-bottom:1px solid rgba(228
   window.addEventListener('scroll', progress, { passive: true });
   window.addEventListener('resize', progress);
   progress();
+
+  var heroDown = document.getElementById('heroDown');
+  if (heroDown) {
+    heroDown.addEventListener('click', function (event) {
+      event.preventDefault();
+      var first = document.getElementById('prologue');
+      if (first) first.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+    });
+  }
 
   var strip = document.getElementById('chars');
   document.querySelectorAll('[data-char]').forEach(function (btn) {
