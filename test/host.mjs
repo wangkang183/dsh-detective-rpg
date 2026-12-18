@@ -168,7 +168,11 @@ assert.equal(reply.json.state.case.id, 'tingyun3');
 assert.equal(reply.json.state.hunt.total, 8);
 assert.equal(reply.json.state.hunt.found.length, 0, 'unfound spots are not listed');
 assert.equal(reply.json.state.dice.left, 3);
-assert.equal(reply.json.state.dice.characterName, '沈砚');
+assert.equal(reply.json.state.dice.characterName, '江远');
+assert.equal(reply.json.state.case.playerRole, '县局刑侦队队长');
+assert.equal(reply.json.state.characters.find((entry) => entry.id === 'nian').witness, true);
+assert.equal(reply.json.state.characters.find((entry) => entry.id === 'jiang').witness, false);
+assert.ok(String(reply.json.state.case.playerPortrait).endsWith('char-lu.webp'), 'the third case casts the police portrait');
 
 // A click in the corner hits nothing.
 reply = await post(SESSION, { op: 'hunt', x: 99.5, y: 0.5 });
@@ -179,7 +183,7 @@ assert.equal(reply.json.state.clues.length, 0);
 // The dice cup by the fireplace: a clue, and the found spot is marked from then on.
 reply = await post(SESSION, { op: 'hunt', x: 21, y: 76 });
 assert.equal(reply.json.found, 's_cup');
-assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3_cup'), 'hunting finds the clue');
+assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3b_dice'), 'hunting finds the clue');
 assert.equal(reply.json.state.hunt.found.length, 1);
 assert.equal(reply.json.state.hunt.found[0].id, 's_cup');
 
@@ -198,12 +202,22 @@ try {
   assert.equal(reply.json.dice.total, 12);
   assert.equal(reply.json.win, true);
   assert.equal(reply.json.state.dice.left, 2);
-  assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3_score'), 'winning the first stake yields a clue');
+  assert.ok(reply.json.state.clues.some((clue) => clue.id === 'c3b_slip'), 'winning the first stake yields a clue');
 } finally {
   Math.random = realRandom;
 }
 reply = await post(SESSION, { op: 'dice', call: 'tiny' });
 assert.equal(reply.status, 400, 'only 大 or 小 is a legal call');
+
+// The third case ends the story: its "前因后果" slides come with the finished state.
+reply = await getState(SESSION);
+assert.equal(reply.json.state.finished, null);
+state.updateGame(SESSION, 'tingyun3', (game) => {
+  game.finished = { suspect: 'jiang', correct: true, ending: 'perfect', at: new Date().toISOString() };
+});
+reply = await getState(SESSION);
+assert.equal(reply.json.state.finished.epilogue.slides.length, 9, 'the last case carries its epilogue cutscene');
+assert.equal(reply.json.state.finished.epilogue.title, '前因后果');
 
 rmSync(home, { recursive: true, force: true });
 console.log('host: all assertions passed');

@@ -891,8 +891,41 @@ window.__ModuleLoader__.load({
       .drp-tl li:before{content:'';position:absolute;left:0;top:9px;width:4px;height:4px;
         border:1px solid var(--dsw-alias-label-secondary);transform:rotate(45deg);opacity:.7;}
 
+      /* ---- the epilogue cutscene (last case only) -------------------------- */
+      .drp-cutscene{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;
+        background:radial-gradient(120% 90% at 50% 10%,#161a20 0%,#090b0e 55%,#040506 100%);
+        color:#f3eee5;animation:drp-fadein .5s ease both;font-family:ui-sans-serif,system-ui,'PingFang SC','Microsoft YaHei',sans-serif;}
+      .drp-cutbar{display:flex;align-items:center;gap:9px;padding:12px 16px;
+        border-bottom:1px solid rgba(243,238,229,.12);flex:0 0 auto;}
+      .drp-cutno{font-size:10.5px;letter-spacing:.14em;color:rgba(243,238,229,.55);font-variant-numeric:tabular-nums;}
+      .drp-cutname{font-size:13px;letter-spacing:.08em;margin-right:auto;color:rgba(243,238,229,.9);}
+      .drp-cutbtn{appearance:none;border:1px solid rgba(243,238,229,.25);background:transparent;color:rgba(243,238,229,.8);
+        font:inherit;font-size:11px;letter-spacing:.08em;padding:5px 10px;border-radius:2px;cursor:pointer;}
+      .drp-cutbtn:hover{border-color:rgba(243,238,229,.5);color:#f3eee5;}
+      .drp-cutstage{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;
+        padding:26px 26px 18px;cursor:pointer;scrollbar-width:thin;}
+      .drp-cutslide{animation:drp-cutin .7s cubic-bezier(.2,.7,.2,1) both;max-width:470px;}
+      @keyframes drp-cutin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+      @keyframes drp-fadein{from{opacity:0}to{opacity:1}}
+      .drp-cutseries{font-size:10px;letter-spacing:.28em;color:rgba(243,238,229,.5);margin-bottom:14px;}
+      .drp-cutk{font-size:11px;letter-spacing:.22em;color:#f0c07a;margin-bottom:10px;}
+      .drp-cutt{margin:0 0 16px;font-size:25px;line-height:1.35;letter-spacing:.04em;}
+      .drp-cuttx{font-size:13px;line-height:1.95;color:rgba(243,238,229,.86);}
+      .drp-cuttx p{margin:0 0 12px;}
+      .drp-cutfoot{display:flex;align-items:center;gap:10px;justify-content:space-between;
+        padding:10px 16px 14px;border-top:1px solid rgba(243,238,229,.12);flex:0 0 auto;}
+      .drp-cutdots{display:flex;align-items:center;gap:6px;}
+      .drp-cutdot{width:7px;height:7px;padding:0;border-radius:50%;border:1px solid rgba(243,238,229,.4);
+        background:transparent;cursor:pointer;}
+      .drp-cutdot[data-done="1"]{background:rgba(243,238,229,.45);border-color:transparent;}
+      .drp-cutdot[data-on="1"]{background:#f0c07a;border-color:#f0c07a;}
+      .drp-cutfoot .drp-btn{border-color:rgba(243,238,229,.3);color:#f3eee5;}
+      .drp-cutfoot .drp-btn:hover{background:rgba(243,238,229,.08);}
+      .drp-cutfoot .drp-btn.primary{background:#b03a2e;border-color:#b03a2e;color:#fdf8f3;}
+
       @media (prefers-reduced-motion: reduce){
-        .drp-rain i,.drp-turn,.drp-clue,.drp-tile,.drp-sheet,.drp-sealbig,.drp-dots i{animation:none!important;}
+        .drp-rain i,.drp-turn,.drp-clue,.drp-tile,.drp-sheet,.drp-sealbig,.drp-dots i,
+        .drp-cutscene,.drp-cutslide{animation:none!important;}
       }
     `;
 
@@ -2124,10 +2157,71 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * The last case's 前因后果: a short narrated sequence that lays out the
+     * whole chain of causes. Slides advance on their own (readable pace) and
+     * can be stepped, paused, jumped through the dots, or skipped.
+     */
+    function Cutscene({ epilogue, onClose }) {
+      const slides = epilogue && Array.isArray(epilogue.slides) ? epilogue.slides : [];
+      const [index, setIndex] = useState(0);
+      const [paused, setPaused] = useState(false);
+      const safe = Math.max(0, Math.min(index, slides.length - 1));
+      const slide = slides[safe] || {};
+      const last = safe >= slides.length - 1;
+      useEffect(() => {
+        if (paused || last || !slides.length) return undefined;
+        const wait = Math.max(5000, 2600 + String(slide.text || '').length * 55);
+        const timer = setTimeout(() => setIndex((value) => Math.min(value + 1, slides.length - 1)), wait);
+        return () => clearTimeout(timer);
+      }, [safe, paused, last, slide.text, slides.length]);
+      if (!slides.length) return null;
+      return h('div', { className: 'drp-cutscene', role: 'dialog', 'aria-label': epilogue.title || '前因后果' },
+        h('div', { className: 'drp-cutbar' },
+          h('span', { className: 'drp-cutno' }, `${String(safe + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`),
+          h('span', { className: 'drp-cutname drp-serif' }, epilogue.title || '前因后果'),
+          h('button', { type: 'button', className: 'drp-cutbtn', onClick: () => setPaused((value) => !value) },
+            paused ? '继续' : '暂停'),
+          h('button', { type: 'button', className: 'drp-cutbtn', onClick: onClose }, '跳过'),
+        ),
+        h('div', { className: 'drp-cutstage',
+          onClick: () => { if (!last) setIndex(safe + 1); } },
+          h('div', { className: 'drp-cutslide', key: safe },
+            epilogue.kicker && safe === 0 ? h('div', { className: 'drp-cutseries' }, epilogue.kicker) : null,
+            slide.kicker ? h('div', { className: 'drp-cutk' }, slide.kicker) : null,
+            h('h2', { className: 'drp-cutt drp-serif' }, slide.title || ''),
+            h('div', { className: 'drp-cuttx' },
+              String(slide.text || '').split('\n').filter((line) => line.trim())
+                .map((line, i) => h('p', { key: i }, line)),
+            ),
+          ),
+        ),
+        h('div', { className: 'drp-cutfoot' },
+          h('div', { className: 'drp-cutdots' }, slides.map((entry, i) => h('button', {
+            key: entry.id || i,
+            type: 'button',
+            className: 'drp-cutdot',
+            'data-on': i === safe ? '1' : '0',
+            'data-done': i < safe ? '1' : '0',
+            title: entry.title || '',
+            onClick: () => setIndex(i),
+          }))),
+          last
+            ? h('button', { type: 'button', className: 'drp-btn primary', onClick: onClose }, '合上卷宗')
+            : h('button', { type: 'button', className: 'drp-btn', onClick: () => setIndex(safe + 1) }, '下一幕'),
+        ),
+      );
+    }
+
     function EndingView({ state, onRestart, onOpenSaves, nextCase, onNextCase, busy }) {
       const finished = state.finished;
       const solution = finished.solution || {};
       const sealed = finished.ending === 'perfect';
+      const epilogue = finished.epilogue && Array.isArray(finished.epilogue.slides) && finished.epilogue.slides.length
+        ? finished.epilogue
+        : null;
+      // After the final truth is sealed, the whole chain plays without a click.
+      const [watching, setWatching] = useState(() => Boolean(epilogue && sealed));
       return h('div', { className: 'drp-sheet' },
         h('div', { className: 'drp-sheetbody' },
           h('div', { className: 'drp-ending' },
@@ -2153,6 +2247,9 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('div', { className: 'drp-foot' },
+          epilogue && !watching
+            ? h('button', { type: 'button', className: 'drp-btn', onClick: () => setWatching(true) }, '看前因后果')
+            : null,
           onOpenSaves
             ? h('button', { type: 'button', className: 'drp-btn', onClick: onOpenSaves }, COPY.saves)
             : null,
@@ -2166,6 +2263,7 @@ window.__ModuleLoader__.load({
             : null,
           h('button', { type: 'button', className: 'drp-btn', disabled: busy, onClick: onRestart }, COPY.again),
         ),
+        watching && epilogue ? h(Cutscene, { epilogue, onClose: () => setWatching(false) }) : null,
       );
     }
 
@@ -2772,7 +2870,7 @@ window.__ModuleLoader__.load({
         window.__DETECTIVE_RPG_HOOK__({
           Panel, Scene, ProfileSheet, BriefSheet, CasebookSheet, CluesTab, PlacesTab, RecordsTab, TimelineTab,
           TalkView, Turn, SceneSheet, ConfrontSheet, ConfrontResultSheet, EndingView, SaveSheet, SearchSheet, SearchResultSheet,
-          NotebookSheet, CaseSheet, DetectivePage, PanelIcon, HuntSheet, DiceSheet, Die,
+          NotebookSheet, CaseSheet, DetectivePage, PanelIcon, HuntSheet, DiceSheet, Die, Cutscene,
         });
       } catch (error) {
         /* the seam must never break the plugin */

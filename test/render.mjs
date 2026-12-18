@@ -196,7 +196,7 @@ function state(patch) {
         unlocked: true, started: true, finished: false,
       },
       {
-        id: 'tingyun2', title: '雨夜·停云山庄 Ⅱ', episode: '二周目', subtitle: '同一个雨夜，倒在厨房里的换成了管家。',
+        id: 'tingyun2', title: '雨夜·停云山庄 Ⅱ', episode: '二周目', subtitle: '雨夜过去，天亮了。阁楼里藏着一个女孩，和一个新的死者。',
         unlocked: false, started: false, finished: false,
       },
     ],
@@ -231,9 +231,9 @@ function state(patch) {
     },
     dice: {
       title: '骰局',
-      intro: '沈砚把两颗骰子推到灯下。',
-      characterId: 'shen',
-      characterName: '沈砚',
+      intro: '江远从口袋里摸出两颗旧骰子。',
+      characterId: 'jiang',
+      characterName: '江远',
       rounds: 3,
       left: 2,
       exhausted: '骰局已经散了。',
@@ -561,6 +561,63 @@ render('Ending(bad)', registered.EndingView, {
   onRestart: () => {},
   busy: false,
 });
+/* The last case's 前因后果: three slides, a cutscene that plays, and a button on lesser endings. */
+{
+  const epilogue = {
+    title: '前因后果',
+    kicker: '停云山庄 · 三案始末',
+    slides: [
+      { id: 'e1', kicker: '1998 · 冬', title: '青山路七号', text: '二十八年前那场火。\n\n三个人没能出来。' },
+      { id: 'e2', kicker: '现在', title: '一条因果', text: '三桩案子，其实是一条线。' },
+      { id: 'e3', kicker: '尾声', title: '阿念', text: '每年清明，何婉会带着阿念去青山路七号。' },
+    ],
+  };
+  render('Cutscene', registered.Cutscene, { epilogue, onClose: () => {} });
+  const collect = (node, out = []) => {
+    if (Array.isArray(node)) {
+      node.forEach((child) => collect(child, out));
+    } else if (node && typeof node === 'object' && node[ELEMENT]) {
+      out.push(node);
+      (node.children || []).forEach((child) => collect(child, out));
+    }
+    return out;
+  };
+  const textOf = (node) => {
+    if (node === null || node === undefined || node === false) return '';
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(textOf).join('');
+    if (node && node[ELEMENT]) return (node.children || []).map(textOf).join('');
+    return '';
+  };
+  const sealed = registered.EndingView({
+    state: state({
+      finished: {
+        suspect: 'jiang', correct: true, ending: 'perfect', title: '真相', body: '三样东西摆在江远面前。',
+        solution: { culprit: '江远', timeline: [] }, epilogue,
+      },
+    }),
+    onRestart: () => {}, busy: false,
+  });
+  if (!collect(sealed).some((node) => node.type === registered.Cutscene)) {
+    throw new Error('a perfect ending on the final case must play the epilogue cutscene');
+  }
+  const later = registered.EndingView({
+    state: state({
+      finished: {
+        suspect: 'jiang', correct: false, ending: 'insufficient', title: '证据不足', body: '还钉不住他。',
+        solution: { culprit: '江远', timeline: [] }, epilogue,
+      },
+    }),
+    onRestart: () => {}, busy: false,
+  });
+  const buttons = collect(later).filter((node) => node.type === 'button');
+  if (!buttons.some((button) => textOf(button).includes('前因后果'))) {
+    throw new Error('a lesser ending on the final case still needs the epilogue button');
+  }
+  if (collect(later).some((node) => node.type === registered.Cutscene)) {
+    throw new Error('the epilogue should wait for a click on lesser endings');
+  }
+}
 render('Turn(them)', registered.Turn, {
   turn: { role: 'character', text: '我一直在厨房。', at: 'x', clueIds: ['c_oil'] },
   name: '周德海',

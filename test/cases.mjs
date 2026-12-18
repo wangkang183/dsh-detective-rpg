@@ -139,6 +139,15 @@ for (const data of cases) {
     const ending = data.endings && data.endings[endingId];
     assert.ok(ending && ending.title && ending.body, `${data.id}: ending ${endingId}`);
   }
+  if (data.epilogue) {
+    assert.ok(data.epilogue.title, `${data.id}: epilogue needs a title`);
+    assert.ok(Array.isArray(data.epilogue.slides) && data.epilogue.slides.length >= 3,
+      `${data.id}: epilogue needs a few slides`);
+    for (const slide of data.epilogue.slides) {
+      assert.ok(slide.title && slide.text, `${data.id}: epilogue slide ${slide.id || '?'}`);
+    }
+  }
+  if (data.playerArt) assert.ok(/^[a-z]+$/.test(data.playerArt), `${data.id}: playerArt must be an art key`);
   if (data.next) assert.ok(ids.has(data.next), `${data.id}: next -> ${data.next}`);
   if (data.unlockedBy) assert.ok(ids.has(data.unlockedBy), `${data.id}: unlockedBy -> ${data.unlockedBy}`);
 }

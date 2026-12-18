@@ -348,7 +348,9 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
         ...publicCase(data),
         cover: art.cover,
         sceneImage: art.scenes[data.id] || art.scene,
-        playerPortrait: art.player,
+        // Cases may cast a different protagonist (the third night is the
+        // police captain's): `playerArt` names the character portrait.
+        playerPortrait: (data.playerArt && art.characters[data.playerArt]) || art.player,
         caseFileImage: art.casefile,
         notebookImage: art.notebook,
       },
@@ -535,6 +537,11 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
             title: endingOf(game.finished.ending).title,
             body: endingOf(game.finished.ending).body,
             solution: solutionView(data),
+            // The last case closes the whole story: its epilogue slides are
+            // only sent once the game is finished.
+            epilogue: data.epilogue && Array.isArray(data.epilogue.slides) && data.epilogue.slides.length
+              ? data.epilogue
+              : null,
           }
         : null,
     };
