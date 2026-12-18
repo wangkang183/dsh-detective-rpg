@@ -567,7 +567,7 @@ render('Ending(bad)', registered.EndingView, {
     title: '前因后果',
     kicker: '停云山庄 · 三案始末',
     slides: [
-      { id: 'e1', kicker: '1998 · 冬', title: '青山路七号', text: '二十八年前那场火。\n\n三个人没能出来。' },
+      { id: 'e1', kicker: '1998 · 冬', title: '青山路七号', text: '二十八年前那场火。\n\n三个人没能出来。', image: '/detective-rpg/art/cover.webp' },
       { id: 'e2', kicker: '现在', title: '一条因果', text: '三桩案子，其实是一条线。' },
       { id: 'e3', kicker: '尾声', title: '阿念', text: '每年清明，何婉会带着阿念去青山路七号。' },
     ],
@@ -600,6 +600,11 @@ render('Ending(bad)', registered.EndingView, {
   });
   if (!collect(sealed).some((node) => node.type === registered.Cutscene)) {
     throw new Error('a perfect ending on the final case must play the epilogue cutscene');
+  }
+  const artInCutscene = collect(registered.Cutscene({ epilogue, onClose: () => {} }))
+    .filter((node) => node.type === 'img');
+  if (artInCutscene.length !== 1 || artInCutscene[0].props.src !== '/detective-rpg/art/cover.webp') {
+    throw new Error('a slide with an image must render it as an <img>');
   }
   const later = registered.EndingView({
     state: state({

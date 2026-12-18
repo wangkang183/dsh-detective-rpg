@@ -69,6 +69,7 @@ function loadArt() {
     notebook: null,
     characters: {},
     clues: {},
+    epilogue: {},
     files: new Map(),
   };
   let manifest;
@@ -105,6 +106,10 @@ function loadArt() {
   for (const [id, file] of Object.entries(manifest.clues || {})) {
     const url = claim(file);
     if (url) art.clues[id] = url;
+  }
+  for (const [id, file] of Object.entries(manifest.epilogue || {})) {
+    const url = claim(file);
+    if (url) art.epilogue[id] = url;
   }
   return art;
 }
@@ -539,9 +544,7 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
             solution: solutionView(data),
             // The last case closes the whole story: its epilogue slides are
             // only sent once the game is finished.
-            epilogue: data.epilogue && Array.isArray(data.epilogue.slides) && data.epilogue.slides.length
-              ? data.epilogue
-              : null,
+            epilogue: epilogueView(data),
           }
         : null,
     };
@@ -551,6 +554,27 @@ function createService({ config, data, runs, errors, art, catalog, isUnlocked })
     const endings = data.endings || {};
     const ending = endings[id] || endings.wrong || {};
     return { title: ending.title || '结局', body: ending.body || '' };
+  }
+
+  /**
+   * The epilogue slides' `image` is an art file name (`scene-attic.webp`).
+   * Only files the host actually serves are turned into URLs; anything
+   * unknown stays null so the client simply skips the picture.
+   */
+  function epilogueView(source) {
+    const epilogue = source.epilogue;
+    if (!epilogue || !Array.isArray(epilogue.slides) || !epilogue.slides.length) return null;
+    return {
+      title: epilogue.title || '前因后果',
+      kicker: epilogue.kicker || '',
+      slides: epilogue.slides.map((slide) => ({
+        id: slide.id || '',
+        kicker: slide.kicker || '',
+        title: slide.title || '',
+        text: slide.text || '',
+        image: slide.image && art.files.has(slide.image) ? `${ROUTE_ART}/${slide.image}` : null,
+      })),
+    };
   }
 
   function start(sessionId, options) {

@@ -68,6 +68,7 @@ async function main() {
   for (const [caseId, file] of Object.entries(manifest.scenes || {})) entries.push([`scene2:${caseId}`, file]);
   for (const [id, file] of Object.entries(manifest.characters || {})) entries.push([`char:${id}`, file]);
   for (const [id, file] of Object.entries(manifest.clues || {})) entries.push([`clue:${id}`, file]);
+  for (const [id, file] of Object.entries(manifest.epilogue || {})) entries.push([`epilogue:${id}`, file]);
 
   let before = 0;
   let after = 0;
@@ -102,6 +103,9 @@ async function main() {
     }
     if (manifest.characters[label.slice(5)] === file) manifest.characters[label.slice(5)] = target;
     if (manifest.clues[label.slice(5)] === file) manifest.clues[label.slice(5)] = target;
+    if (manifest.epilogue && label.startsWith('epilogue:') && manifest.epilogue[label.slice(9)] === file) {
+      manifest.epilogue[label.slice(9)] = target;
+    }
   }
 
   manifest.compressedAt = new Date().toISOString();

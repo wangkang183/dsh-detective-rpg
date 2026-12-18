@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 
-import { ASPECT_RATIO, CHARACTERS, CLUES, COVER, CUTOUTS, SCENE, SCENE2, SCENE3, STYLE } from './art-prompts.mjs';
+import { ASPECT_RATIO, CHARACTERS, CLUES, COVER, CUTOUTS, EPILOGUE, SCENE, SCENE2, SCENE3, STYLE } from './art-prompts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = join(HERE, '..');
@@ -195,6 +195,7 @@ function entriesFor(args) {
   list.push({ key: 'scene3', group: 'scenes', caseId: 'tingyun3', entry: SCENE3 });
   for (const [id, entry] of Object.entries(CHARACTERS)) list.push({ key: id, group: 'characters', entry });
   for (const [id, entry] of Object.entries(CLUES)) list.push({ key: id, group: 'clues', entry });
+  for (const [id, entry] of Object.entries(EPILOGUE)) list.push({ key: id, group: 'epilogue', entry });
   // Cut-outs keep their raw green-screen PNG; scripts/cutout-art.mjs keys it.
   for (const [id, entry] of Object.entries(CUTOUTS)) list.push({ key: id, group: 'cutouts', entry });
   if (!args.only) return list;
@@ -226,6 +227,7 @@ async function main() {
   manifest.characters = manifest.characters || {};
   manifest.clues = manifest.clues || {};
   manifest.scenes = manifest.scenes || {};
+  manifest.epilogue = manifest.epilogue || {};
 
   if (args.dryRun) {
     const resolved = resolveKey();
@@ -359,6 +361,7 @@ function record(manifest, item, file) {
   else if (item.group === 'scenes') manifest.scenes[item.caseId] = file;
   else if (item.group === 'cutouts') return;
   else if (item.group === 'characters') manifest.characters[item.key] = file;
+  else if (item.group === 'epilogue') manifest.epilogue[item.key] = file;
   else manifest.clues[item.key] = file;
 }
 

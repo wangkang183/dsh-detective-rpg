@@ -145,6 +145,10 @@ for (const data of cases) {
       `${data.id}: epilogue needs a few slides`);
     for (const slide of data.epilogue.slides) {
       assert.ok(slide.title && slide.text, `${data.id}: epilogue slide ${slide.id || '?'}`);
+      if (slide.image !== undefined) {
+        assert.ok(typeof slide.image === 'string' && /\.(webp|png|jpg|jpeg)$/i.test(slide.image),
+          `${data.id}: epilogue slide image for ${slide.id || '?'}`);
+      }
     }
   }
   if (data.playerArt) assert.ok(/^[a-z]+$/.test(data.playerArt), `${data.id}: playerArt must be an art key`);

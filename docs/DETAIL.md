@@ -47,9 +47,9 @@
 
 ## 美术
 
-六十张图：封面 1、场景 3（门厅、二周目阁楼、三周目书房；三周目的场景也是现场找物的画板）、人物立绘 8（玩家、周德海、林素秋、沈砚、何婉、沈柏舟、阿念、刑警陆铮）、物证照片 46（一周目 15、二周目 15、三周目 16）、卷宗与笔记抠像 2。都是**离线生成一次、随插件分发**的静态资产——运行时不调图像模型，也不联网，没生成过也能正常玩（场景退回封面、你的形象退回剪影、线索退回空框）。
+六十三张图：封面 1、场景 3（门厅、二周目阁楼、三周目书房；三周目的场景也是现场找物的画板）、人物立绘 8（玩家、周德海、林素秋、沈砚、何婉、沈柏舟、阿念、刑警陆铮）、物证照片 46（一周目 15、二周目 15、三周目 16）、**过场插画 3**（`epilogue-1998` 青山路七号的夜火、`epilogue-police` 雨后的警车、`epilogue-nian` 清明的新树林，1200×800）、卷宗与笔记抠像 2。都是**离线生成一次、随插件分发**的静态资产——运行时不调图像模型，也不联网，没生成过也能正常玩（场景退回封面、你的形象退回剪影、线索退回空框，过场没有图就只显示文字）。
 
-当前这批用 `doubao-seedream-5-5-261028`（火山方舟）出的，整体约 2.8 MB：WebP、宽 900–1200px、每张 30–90 KB。二、三周目的场景按案件 id 存在 `manifest.scenes` 里（`loadArt` 读成 `art.scenes[caseId]`，没有就退回 `scene`）。
+当前这批用 `doubao-seedream-5-5-261028`（火山方舟）出的，整体约 3.1 MB：WebP、宽 900–1200px、每张 30–110 KB。二、三周目的场景按案件 id 存在 `manifest.scenes` 里（`loadArt` 读成 `art.scenes[caseId]`，没有就退回 `scene`）；过场插画在 `manifest.epilogue`，`loadArt` 只把它们登记进 `art.files`（URL 由案件的 `slides[].image` 决定用哪张）。
 
 用图的地方：
 
@@ -170,11 +170,13 @@ Host 侧多两个 POST 操作：`hunt` `{x, y}` 返回 `{state, text, found, add
 ```json
 "epilogue": {
   "title": "前因后果", "kicker": "停云山庄 · 三案始末",
-  "slides": [{ "id": "e1", "kicker": "1998 · 冬", "title": "青山路七号", "text": "……\n\n……" }]
+  "slides": [{ "id": "e1", "image": "cover.webp", "kicker": "1998 · 冬", "title": "青山路七号", "text": "……\n\n……" }]
 }
 ```
 
-`stateView.finished.epilogue` 只在结案后随 `finished` 下发（没结案拿不到，`publicCase` 里也没有）；`test/host.mjs` 断言结案后九幕齐备。前端 `Cutscene` 组件是一层盖住整页的暗场：`kicker / title / 正文` 每条是一个新挂载的 `.drp-cutslide`，带淡入上浮的 `@keyframes drp-cutin`；自动按文字长度计时翻页（`useEffect` + `setTimeout`），可以「暂停 / 继续」、点圆点跳幕、点「下一幕」，也可以「跳过」或「合上卷宗」。结局页 `EndingView`：结局是「真相」时自动播放；其它结局（证据不足 / 指错人 / 悬案）在页脚有「看前因后果」按钮。`test/render.mjs` 渲染 `Cutscene`、断言「真相」结局自动挂上过场、「证据不足」要点击才出现。
+`slides[].image` 写的是 `assets/art/` 里的**文件名**（如 `cover.webp`、`scene-attic.webp`、`char-nian.webp`、`clue-c3b_blade.webp`，以及三张新画的 `epilogue-1998/police/nian.webp`）。Host 在 `epilogueView()` 里把它换成 `/detective-rpg/art/<file>`——只有 `art.files` 里真有的文件才会变成 URL，写错或没图时该幕就是无图纯文字。新插画属于 `manifest.epilogue`（键 `ep-1998 / ep-police / ep-nian`），提示词在 `scripts/art-prompts.mjs` 的 `EPILOGUE`，`gen-art.mjs` 与 `compress-art.mjs` 都已带上这一组。九幕配图：①封面 ②1998 的火 ③阿念立绘 ④书房场景（第一夜）⑤阁楼场景（第二夜）⑥警车到山庄 ⑦书里的拆信刀（物证）⑧1998 年调查案卷（物证）⑨清明的新树林。
+
+`stateView.finished.epilogue` 只在结案后随 `finished` 下发（没结案拿不到，`publicCase` 里也没有）；`test/host.mjs` 断言结案后九幕齐备、每幕都有图（且第一幕是 `cover.webp`、第二幕是 `epilogue-1998.webp`、最后一幕是 `epilogue-nian.webp`）。前端 `Cutscene` 组件是一层盖住整页的暗场：每一幕先是一张 16:9 的 `.drp-cutart` 插图（`object-fit: cover`，14 秒缓慢推近的 `drp-cutzoom`，四边渐暗），再是 `kicker / title / 正文`；整块作为一个新挂载的 `.drp-cutslide` 淡入上浮（`@keyframes drp-cutin`）。自动按文字长度计时翻页（`useEffect` + `setTimeout`），可以「暂停 / 继续」、点圆点跳幕、点「下一幕」，也可以「跳过」或「合上卷宗」。结局页 `EndingView`：结局是「真相」时自动播放；其它结局（证据不足 / 指错人 / 悬案）在页脚有「看前因后果」按钮。`test/render.mjs` 渲染 `Cutscene`、断言有 `image` 的幕会渲染 `<img>`、「真相」结局自动挂上过场、「证据不足」要点击才出现；`test/cases.mjs` 校验 `image` 是图片文件名。
 
 ## 当面对质（指认）
 

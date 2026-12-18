@@ -218,6 +218,11 @@ state.updateGame(SESSION, 'tingyun3', (game) => {
 reply = await getState(SESSION);
 assert.equal(reply.json.state.finished.epilogue.slides.length, 9, 'the last case carries its epilogue cutscene');
 assert.equal(reply.json.state.finished.epilogue.title, '前因后果');
+assert.ok(reply.json.state.finished.epilogue.slides.every((slide) => slide.image && slide.image.startsWith('/detective-rpg/art/')),
+  'every epilogue slide gets an illustration');
+assert.ok(reply.json.state.finished.epilogue.slides[0].image.endsWith('cover.webp'));
+assert.ok(reply.json.state.finished.epilogue.slides[1].image.endsWith('epilogue-1998.webp'));
+assert.ok(reply.json.state.finished.epilogue.slides[8].image.endsWith('epilogue-nian.webp'));
 
 rmSync(home, { recursive: true, force: true });
 console.log('host: all assertions passed');

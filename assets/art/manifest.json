@@ -60,9 +60,9 @@
     "c3b_he": "clue-c3b_he.webp",
     "c3b_lin": "clue-c3b_lin.webp"
   },
-  "generatedAt": "2026-12-18T03:22:15.622Z",
+  "generatedAt": "2026-12-18T03:44:30.027Z",
   "model": "doubao-seedream-5-5-261028",
-  "compressedAt": "2026-12-18T03:22:20.799Z",
+  "compressedAt": "2026-12-18T03:44:44.548Z",
   "scene": "scene-hall.webp",
   "casefile": "case-file.webp",
   "cutoutsAt": "2026-12-14T10:03:52.564Z",
@@ -70,5 +70,10 @@
   "scenes": {
     "tingyun3": "scene-study.webp",
     "tingyun2": "scene-attic.webp"
+  },
+  "epilogue": {
+    "ep-1998": "epilogue-1998.webp",
+    "ep-police": "epilogue-police.webp",
+    "ep-nian": "epilogue-nian.webp"
   }
 }

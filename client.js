@@ -907,6 +907,13 @@ window.__ModuleLoader__.load({
       .drp-cutslide{animation:drp-cutin .7s cubic-bezier(.2,.7,.2,1) both;max-width:470px;}
       @keyframes drp-cutin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
       @keyframes drp-fadein{from{opacity:0}to{opacity:1}}
+      .drp-cutart{position:relative;margin:0 0 18px;border:1px solid rgba(243,238,229,.16);border-radius:2px;
+        overflow:hidden;background:#05070a;box-shadow:0 18px 40px rgba(0,0,0,.45);}
+      .drp-cutart img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;object-position:center 34%;
+        filter:saturate(.9) contrast(1.02);animation:drp-cutzoom 14s ease-out both;}
+      .drp-cutart:after{content:'';position:absolute;inset:0;pointer-events:none;
+        box-shadow:inset 0 0 70px rgba(0,0,0,.55),inset 0 -30px 40px rgba(0,0,0,.28);}
+      @keyframes drp-cutzoom{from{transform:scale(1.06)}to{transform:scale(1)}}
       .drp-cutseries{font-size:10px;letter-spacing:.28em;color:rgba(243,238,229,.5);margin-bottom:14px;}
       .drp-cutk{font-size:11px;letter-spacing:.22em;color:#f0c07a;margin-bottom:10px;}
       .drp-cutt{margin:0 0 16px;font-size:25px;line-height:1.35;letter-spacing:.04em;}
@@ -925,7 +932,7 @@ window.__ModuleLoader__.load({
 
       @media (prefers-reduced-motion: reduce){
         .drp-rain i,.drp-turn,.drp-clue,.drp-tile,.drp-sheet,.drp-sealbig,.drp-dots i,
-        .drp-cutscene,.drp-cutslide{animation:none!important;}
+        .drp-cutscene,.drp-cutslide,.drp-cutart img{animation:none!important;}
       }
     `;
 
@@ -2187,6 +2194,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'drp-cutstage',
           onClick: () => { if (!last) setIndex(safe + 1); } },
           h('div', { className: 'drp-cutslide', key: safe },
+            slide.image
+              ? h('div', { className: 'drp-cutart' },
+                  h('img', { src: slide.image, alt: slide.title || '', loading: 'lazy', decoding: 'async', draggable: false }),
+                )
+              : null,
             epilogue.kicker && safe === 0 ? h('div', { className: 'drp-cutseries' }, epilogue.kicker) : null,
             slide.kicker ? h('div', { className: 'drp-cutk' }, slide.kicker) : null,
             h('h2', { className: 'drp-cutt drp-serif' }, slide.title || ''),
