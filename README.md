@@ -41,6 +41,10 @@
 
 对话里也能玩：`detective_start`、`detective_talk`、`detective_inspect`、`detective_search`、`detective_accuse`、`detective_status`、`detective_saves`。
 
+## 故事 H5
+
+`extras/tingyun-story-h5.html`：把三夜的故事整理成一页手机 H5——封面、引子、九个人物（横滑卡片）、三夜各带「真相」卡与三格证据、一条从 1998 年排到尾声的时间线。单文件、封面/场景/立绘全部以 data URI 内嵌（约 1 MB），手机或电脑浏览器直接打开，不需要联网或服务器。
+
 ## 数据
 
 `$DSH_HOME/storages/detective-rpg/games.json`，按「会话 + 案件」分开，每桩案子各自多个存档。删掉这个文件就等于全部重来。
