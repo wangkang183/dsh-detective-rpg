@@ -6,7 +6,7 @@
 
 ## 需要什么
 
-- DeepSeek Harness **0.3.x**（`engines.dsh: ^0.3.0-rc.1`）
+- DeepSeek Harness **0.4.x**（`engines.dsh: ^0.4.0-rc.1`）
 - 一个 DSH profile（Web / Desktop 都行）
 - 自己的模型路由可用（游戏里的问话和搜证都用**你自己配置的模型**，插件不额外收费、不需要额外的密钥）
 

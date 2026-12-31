@@ -45,7 +45,13 @@ function timeoutSignal(outer) {
     /* no timeout available */
   }
   if (outer && typeof outer === 'object' && typeof outer.aborted === 'boolean') signals.push(outer);
-  if (!signals.length) return undefined;
+  if (!signals.length) {
+    try {
+      return new AbortController().signal;
+    } catch (ignored) {
+      return undefined;
+    }
+  }
   if (signals.length === 1) return signals[0];
   try {
     return AbortSignal.any(signals);
@@ -55,23 +61,21 @@ function timeoutSignal(outer) {
 }
 
 /**
- * Run one child agent to completion and return its text plus optional
- * structured output. `agentPreset` and `outputSchema` are both optional for the
- * provider, so each rejection is retried once without the optional field: a
- * profile without the shipped preset row still plays, just with a heavier
- * child prompt.
+ * Run one child agent to completion and return its final text.
+ * DSH 0.4 removed subagent structured output (`outputSchema`); the child is
+ * asked to answer with a standalone JSON object and its final text is parsed
+ * by the caller. `agentPreset` is still optional: a profile without the
+ * shipped preset row retries once without it and plays with a heavier prompt.
  */
 async function callChild(ctx, options) {
-  const { parent, prompt, label, schema, preset, signal, provider } = options;
+  const { parent, prompt, label, preset, signal, provider } = options;
   const subagents = typeof ctx.get === 'function' ? ctx.get('subagents') : undefined;
   if (!subagents || typeof subagents.startActivation !== 'function') {
     throw coded('subagents-unavailable', '当前 profile 没有 subagent 服务，无法启动角色 agent');
   }
 
   const variants = [];
-  if (schema && preset) variants.push({ schema, preset });
   if (preset) variants.push({ preset });
-  if (schema) variants.push({ schema });
   variants.push({});
 
   let lastError;
@@ -85,7 +89,6 @@ async function callChild(ctx, options) {
       signal: timeoutSignal(signal),
     };
     if (variant.preset) spec.agentPreset = variant.preset;
-    if (variant.schema) spec.outputSchema = variant.schema;
     let activation;
     try {
       activation = await subagents.startActivation(spec);
@@ -95,9 +98,11 @@ async function callChild(ctx, options) {
     }
     try {
       const result = await activation.result;
+      if (result && result.stopReason && result.stopReason !== 'completed') {
+        throw coded('child-failed', `角色 agent 未完成（${result.stopReason}）${result.diagnostic ? `：${result.diagnostic}` : ''}`);
+      }
       return {
         text: textOf(result),
-        structured: result && result.structured,
         stopReason: result && result.stopReason,
         diagnostic: result && result.diagnostic,
       };
@@ -148,7 +153,6 @@ function extractJson(raw) {
 }
 
 function resultJson(result) {
-  if (result && result.structured && typeof result.structured === 'object') return result.structured;
   return extractJson(result && result.text);
 }
 
@@ -254,17 +258,6 @@ function gatePrompt({ data, game, character, question, config }) {
   ].join('\n');
 }
 
-const GATE_SCHEMA = {
-  type: 'object',
-  properties: {
-    verdict: { type: 'string', enum: ['answer', 'deflect', 'refuse'] },
-    reason: { type: 'string' },
-    guidance: { type: 'string' },
-  },
-  required: ['verdict', 'guidance'],
-  additionalProperties: false,
-};
-
 function actorPrompt({ data, game, character, question, guidance, previous, fixes, config }) {
   const hints = (character.clueHints || [])
     .map((hint) => {
@@ -337,20 +330,6 @@ function auditPrompt({ data, game, character, question, answer, config }) {
     })
     .filter(Boolean)
     .join('\n');
-  const ids = (character.clueHints || []).map((hint) => hint.id).filter(Boolean);
-  const schema = {
-    type: 'object',
-    properties: {
-      verdict: { type: 'string', enum: ['approve', 'revise'] },
-      issues: { type: 'array', items: { type: 'string' } },
-      fixes: { type: 'array', items: { type: 'string' } },
-      reveal: ids.length
-        ? { type: 'array', items: ids.length === 1 ? { type: 'string', const: ids[0] } : { type: 'string', enum: ids } }
-        : { type: 'array', items: { type: 'string' } },
-    },
-    required: ['verdict'],
-    additionalProperties: false,
-  };
   const prompt = [
     `【任务】你是探案游戏《${data.title}》的回答审核员。判断角色「${character.name}」这一次的回答能不能交给玩家。`,
     ``,
@@ -388,7 +367,7 @@ function auditPrompt({ data, game, character, question, answer, config }) {
     `- 玩家问到角色不知道的事、角色得体地回避了，这是好回答，直接 approve。`,
     `- reveal 只填回答里已经说出口的线索 id，暗示不算；没有就填空数组。`,
   ].join('\n');
-  return { prompt, schema };
+  return prompt;
 }
 
 /* ----------------------------------------------------------------- cleaning */
@@ -451,7 +430,6 @@ export async function runExchange(options) {
       preset,
       label: 'question-auditor',
       prompt: gatePrompt({ data, game, character, question, config }),
-      schema: GATE_SCHEMA,
       signal,
     });
     gate = normalizeGate(resultJson(result));
@@ -485,7 +463,7 @@ export async function runExchange(options) {
   for (let round = 1; round <= Math.max(1, config.maxRounds); round += 1) {
     onPhase('audit', { attempt: round });
     let audit;
-    const { prompt, schema } = auditPrompt({ data, game, character, question, answer: draft, config });
+    const prompt = auditPrompt({ data, game, character, question, answer: draft, config });
     try {
       const result = await callChild(ctx, {
         parent,
@@ -493,7 +471,6 @@ export async function runExchange(options) {
         preset,
         label: 'answer-auditor',
         prompt,
-        schema,
         signal,
       });
       audit = normalizeAudit(resultJson(result), allowed);
@@ -621,17 +598,6 @@ function confrontationPrompt({ data, game, character, verdict, evidence, reasoni
   return lines.filter(Boolean).join('\n');
 }
 
-const CONFRONT_AUDIT_SCHEMA = {
-  type: 'object',
-  properties: {
-    verdict: { type: 'string', enum: ['approve', 'revise'] },
-    issues: { type: 'array', items: { type: 'string' } },
-    fixes: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['verdict'],
-  additionalProperties: false,
-};
-
 function confrontationAuditPrompt({ data, character, verdict, evidence, reasoning, answer }) {
   const evidenceLines = evidence.map((clue) => `- ${clue.title}：${clue.text}`).join('\n');
   return [
@@ -707,7 +673,6 @@ export async function runConfrontation(options) {
         preset: config.agentPreset || '',
         label: 'confrontation-auditor',
         prompt: confrontationAuditPrompt({ data, character, verdict, evidence, reasoning, answer: line }),
-        schema: CONFRONT_AUDIT_SCHEMA,
         signal,
       });
       const audit = normalizeConfrontAudit(resultJson(audited));
@@ -793,17 +758,6 @@ export async function runSearch(options) {
   let judged = { score: 0, target: '', line: '', reason: '', degraded: false };
 
   if (open.length) {
-    const schema = {
-      type: 'object',
-      properties: {
-        score: { type: 'integer' },
-        target: ids.length ? { type: 'string', enum: ['', ...ids] } : { type: 'string' },
-        line: { type: 'string' },
-        reason: { type: 'string' },
-      },
-      required: ['score', 'line'],
-      additionalProperties: false,
-    };
     try {
       const result = await callChild(ctx, {
         parent,
@@ -811,7 +765,6 @@ export async function runSearch(options) {
         preset: config.agentPreset || '',
         label: 'search-judge',
         prompt: searchPrompt({ data, game, analysis }),
-        schema,
         signal,
       });
       const raw = resultJson(result) || {};
